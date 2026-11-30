@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/report.dart';
 import '../providers/auth_provider.dart';
+import '../utils/auth_gate.dart';
 import '../services/report_service.dart';
 import '../theme/app_colors.dart';
 
@@ -13,7 +14,11 @@ Future<void> showReportSheet(
   required String targetType,
   required int targetId,
   required String targetLabel,
-}) {
+}) async {
+  // قبل أن يكتب الضيف بلاغه لا بعده: كان يملؤه ويضغط «إرسال» فلا يحدث
+  // شيء، فيظنّ أنه أُرسل.
+  if (!await requireAuth(context, reason: 'للإبلاغ عن هذا المحتوى')) return;
+  if (!context.mounted) return;
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,

@@ -13,6 +13,7 @@ import '../../utils/share_helper.dart';
 import '../../widgets/reels/reel_comments_sheet.dart';
 import '../../widgets/reels/reel_overlay.dart';
 import '../../widgets/reels/reel_video_pager.dart';
+import 'reel_interactions.dart';
 import '../product_details_screen.dart';
 import '../store_profile_screen.dart';
 
@@ -71,7 +72,8 @@ class ReelListViewerScreen extends StatefulWidget {
   State<ReelListViewerScreen> createState() => _ReelListViewerScreenState();
 }
 
-class _ReelListViewerScreenState extends State<ReelListViewerScreen> {
+class _ReelListViewerScreenState extends State<ReelListViewerScreen>
+    with ReelInteractions<ReelListViewerScreen> {
   final _reelService = ReelService();
   Timer? _viewTimer;
 
@@ -176,6 +178,12 @@ class _ReelListViewerScreenState extends State<ReelListViewerScreen> {
   }
 
   // ---- actions ----------------------------------------------------------
+
+  @override
+  Future<void> toggleLikeFor(Reel reel) => _toggleLike(reel);
+
+  @override
+  Future<void> toggleSaveFor(Reel reel) => _toggleSave(reel);
 
   Future<void> _toggleLike(Reel reel) async {
     // البوابة لا `return` صامتة: التطبيق مفتوح للضيوف، وقلبٌ لا يفعل شيئاً
@@ -340,6 +348,8 @@ class _ReelListViewerScreenState extends State<ReelListViewerScreen> {
                   isActive: _isActive,
                   onPageChanged: _onPageChanged,
                   onCompleted: _onCompleted,
+                  onDoubleTap: (i) => likeByDoubleTap(reels[i]),
+                  onLongPress: (i) => openReelMenu(reels[i]),
                   overlayBuilder: (context, info) => ReelOverlay(
                     reel: info.reel,
                     isMuted: info.isMuted,
@@ -352,6 +362,9 @@ class _ReelListViewerScreenState extends State<ReelListViewerScreen> {
                         ? () => _openTaggedItem(info.reel)
                         : null,
                     onStoreTap: () => _openStore(info.reel),
+                    onFollowTap: isOwnReel(info.reel)
+                        ? null
+                        : () => followStoreOf(info.reel),
                   ),
                 ),
                 const _BackButton(),

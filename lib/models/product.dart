@@ -17,6 +17,9 @@ class Product {
   final int? categoryId;
   final double? price;
   final double? originalPrice;
+
+  /// 'fixed' أو 'auction' أو null (غير معروض). محرّر السعر للسعر الثابت فقط.
+  final String? listingType;
   final double? discountPercentage;
   final bool isDailyDeal;
   final double? rating;
@@ -49,6 +52,7 @@ class Product {
     this.categoryId,
     this.price,
     this.originalPrice,
+    this.listingType,
     this.discountPercentage,
     this.isDailyDeal = false,
     this.rating,
@@ -169,6 +173,7 @@ class Product {
       categoryId: categoryId,
       price: (json['price'] as num?)?.toDouble(),
       originalPrice: double.tryParse(json['original_price']?.toString() ?? ''),
+      listingType: json['listing_type'] as String?,
       discountPercentage:
           double.tryParse(json['discount_percentage']?.toString() ?? ''),
       isDailyDeal: json['is_daily_deal'] as bool? ?? false,

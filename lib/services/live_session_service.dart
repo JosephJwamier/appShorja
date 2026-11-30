@@ -134,6 +134,14 @@ class LiveSessionService {
   }) =>
       _postAction(accessToken: accessToken, sessionId: sessionId, path: 'end-session');
 
+  /// ما حقّقه البث لصاحبه بعد إنهائه. null إن تعذّر.
+  Future<Map<String, dynamic>?> fetchSummary({required int sessionId}) async {
+    final response = await _client.get('/live-sessions/$sessionId/summary/');
+    if (response.statusCode != 200) return null;
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    return body['data'] as Map<String, dynamic>?;
+  }
+
   Future<({bool success, String message, LiveSession? session})> cancelSession({
     required String accessToken,
     required int sessionId,
@@ -354,6 +362,26 @@ class LiveSessionService {
       body: {'content': content},
     );
     return _parseSuccessMessage(response);
+  }
+
+  /// قلوب طائرة: عدد النقرات منذ آخر دفعة. لا يُنتظر ولا يُعاد عند الفشل —
+  /// قلب ضائع لا يستحقّ إزعاج المشاهد.
+  Future<void> sendHearts({required int sessionId, required int count}) async {
+    try {
+      await _client.post('/live-sessions/$sessionId/hearts/', body: {'count': count});
+    } catch (_) {}
+  }
+
+  /// يثبّت تعليقاً أعلى التعليقات لكل المشاهدين (التاجر والمشرفون).
+  Future<bool> pinComment({required int sessionId, required int commentId}) async {
+    final response = await _client.post('/live-sessions/$sessionId/pin-comment/',
+        body: {'comment_id': commentId});
+    return response.statusCode == 200;
+  }
+
+  Future<bool> unpinComment({required int sessionId}) async {
+    final response = await _client.delete('/live-sessions/$sessionId/pin-comment/');
+    return response.statusCode == 200;
   }
 
   Future<({bool success, String message})> deleteComment({

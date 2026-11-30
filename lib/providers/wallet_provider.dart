@@ -13,6 +13,18 @@ class WalletProvider extends ChangeNotifier {
   String? errorMessage;
   String? activityError;
 
+  /// يُمسح عند الخروج: ما كان لهذا الحساب لا يبقى على الشاشة لمن
+  /// يمسك الهاتف بعده (AuthGate._onAuthChanged).
+  void clearForSignOut() {
+    wallet = null;
+    deposits = [];
+    activity = null;
+    errorMessage = null;
+    activityError = null;
+    notifyListeners();
+  }
+
+
   Future<void> loadAll({required String accessToken}) async {
     isLoading = true;
     errorMessage = null;

@@ -11,6 +11,7 @@ import '../models/chat.dart';
 import '../models/product.dart';
 import '../models/store.dart';
 import '../providers/auth_provider.dart';
+import '../services/api_client.dart';
 import '../services/chat_service.dart';
 import '../services/item_service.dart';
 import '../services/notification_service.dart';
@@ -344,8 +345,14 @@ class _StoreChatScreenState extends State<StoreChatScreen> {
     _reconnectAttempts++;
     final delaySeconds = [2, 4, 8, 16, 30][
         (_reconnectAttempts - 1).clamp(0, 4)];
-    _reconnectTimer = Timer(Duration(seconds: delaySeconds), () {
-      if (mounted && !_isConnected) _connectWebSocket(chatId, accessToken);
+    _reconnectTimer = Timer(Duration(seconds: delaySeconds), () async {
+      if (!mounted || _isConnected) return;
+      // الرمز الذي فُتحت به المحادثة ينتهي بعد نصف ساعة، والخادم يرفض
+      // اتصالاً برمز منتهٍ — فيُطلب رمز صالح قبل كل إعادة.
+      final token = await ApiClient.instance.freshAccessToken() ?? accessToken;
+      if (!mounted || _isConnected) return;
+      _accessToken = token;
+      _connectWebSocket(chatId, token);
     });
   }
 

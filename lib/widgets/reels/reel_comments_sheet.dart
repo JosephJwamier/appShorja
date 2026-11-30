@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../models/reel.dart';
 import '../../services/reel_service.dart';
 import '../../theme/app_colors.dart';
@@ -384,100 +385,230 @@ class _ReelCommentsSheetState extends State<_ReelCommentsSheet> {
     );
   }
 
-  Widget _buildRow(ReelComment comment) {
+  /// يُحدّث تعليقاً أينما كان: رئيسياً أو ردّاً داخل سلسلة.
+  void _replaceComment(int id, ReelComment Function(ReelComment) update) {
+    _comments = [
+      for (final c in _comments)
+        if (c.id == id)
+          update(c)
+        else
+          c.copyWith(replies: [
+            for (final r in c.replies) r.id == id ? update(r) : r,
+          ]),
+    ];
+  }
+
+  /// متفائل: القلب يمتلئ فوراً ويرجع إن رفض الخادم.
+  Future<void> _toggleLike(ReelComment comment) async {
+    if (widget.currentUserId == null) return;
+    final liked = !comment.isLikedByMe;
+    setState(() => _replaceComment(
+        comment.id,
+        (c) => c.copyWith(
+            isLikedByMe: liked,
+            likesCount: (c.likesCount + (liked ? 1 : -1)).clamp(0, 1 << 30))));
+    final count = await _service.setCommentLiked(
+        reelId: widget.reel.id, commentId: comment.id, liked: liked);
+    if (!mounted) return;
+    setState(() => _replaceComment(
+        comment.id,
+        (c) => count == null
+            ? c.copyWith(isLikedByMe: !liked, likesCount: comment.likesCount)
+            : c.copyWith(likesCount: count)));
+  }
+
+  Future<void> _setPinned(ReelComment comment, bool pin) async {
+    final ok = await _service.setPinnedComment(
+        reelId: widget.reel.id, commentId: pin ? comment.id : null);
+    if (!mounted) return;
+    if (ok) {
+      await _load(); // المثبّت يصعد أوّل القائمة، والترتيب من الخادم
+    } else {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('تعذّر تثبيت التعليق')));
+    }
+  }
+
+  /// ضغطة مطوّلة: أدوات التعليق في ورقة، بدل أيقونة حذف على كل صفّ تزاحم
+  /// النصّ وتُضغط خطأً.
+  Future<void> _openActions(ReelComment comment) async {
     final canDelete = widget.isStoreOwner || comment.userId == widget.currentUserId;
+    final canPin = widget.isStoreOwner && !comment.isReply;
+    final actions = <(IconData, String, VoidCallback)>[
+      (Icons.reply_rounded, 'ردّ', () => _startReply(comment)),
+      (Icons.copy_rounded, 'نسخ النص', () {
+        Clipboard.setData(ClipboardData(text: comment.content));
+      }),
+      if (canPin)
+        comment.isPinned
+            ? (Icons.push_pin_outlined, 'إلغاء التثبيت', () => _setPinned(comment, false))
+            : (Icons.push_pin, 'تثبيت أوّل التعليقات', () => _setPinned(comment, true)),
+      if (canDelete) (Icons.delete_outline, 'حذف', () => _delete(comment)),
+    ];
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                child: Text(comment.content,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: AppColors.onSurfaceVariant)),
+              ),
+              for (final a in actions)
+                ListTile(
+                  leading: Icon(a.$1),
+                  title: Text(a.$2),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    a.$3();
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRow(ReelComment comment) {
     final isHighlighted = comment.id == widget.highlightCommentId;
     final isReply = comment.isReply;
 
-    return Container(
-      decoration: isHighlighted
-          ? BoxDecoration(
-              color: AppColors.primaryContainer.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
-            )
-          : null,
-      padding: const EdgeInsetsDirectional.fromSTEB(4, 6, 0, 0),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          CircleAvatar(
-            radius: isReply ? 13 : 16,
-            backgroundColor:
-                comment.isStoreOwner ? AppColors.primary : AppColors.primaryContainer,
-            child: Text(
-              comment.username.isNotEmpty
-                  ? comment.username.characters.first.toUpperCase()
-                  : '?',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: isReply ? 11 : 13,
-                fontWeight: FontWeight.bold,
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onLongPress: () => _openActions(comment),
+      child: Container(
+        decoration: isHighlighted
+            ? BoxDecoration(
+                color: AppColors.primaryContainer.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+              )
+            : null,
+        padding: const EdgeInsetsDirectional.fromSTEB(4, 8, 0, 2),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CircleAvatar(
+              radius: isReply ? 14 : 18,
+              backgroundColor:
+                  comment.isStoreOwner ? AppColors.primary : AppColors.primaryContainer,
+              child: Text(
+                comment.username.isNotEmpty
+                    ? comment.username.characters.first.toUpperCase()
+                    : '?',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: isReply ? 12 : 14,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        comment.username,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (comment.isPinned)
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 2),
+                      child: Row(
+                        children: [
+                          Icon(Icons.push_pin, size: 13, color: AppColors.primary),
+                          SizedBox(width: 3),
+                          Text('مثبّت من البائع',
+                              style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: AppColors.primary,
+                                  fontWeight: FontWeight.w600)),
+                        ],
                       ),
                     ),
-                    if (comment.isStoreOwner) ...[
-                      const SizedBox(width: 6),
-                      const _SellerBadge(),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          comment.username,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13.5,
+                              color: AppColors.onSurfaceVariant),
+                        ),
+                      ),
+                      if (comment.isStoreOwner) ...[
+                        const SizedBox(width: 6),
+                        const _SellerBadge(),
+                      ],
+                      const SizedBox(width: 8),
+                      Text(relativeTimeAr(comment.createdAt),
+                          style: const TextStyle(
+                              color: AppColors.onSurfaceVariant, fontSize: 11.5)),
                     ],
-                    const SizedBox(width: 6),
-                    Text(relativeTimeAr(comment.createdAt),
-                        style: const TextStyle(color: AppColors.onSurfaceVariant, fontSize: 11)),
+                  ),
+                  const SizedBox(height: 3),
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        if (comment.replyToUsername != null)
+                          TextSpan(
+                            text: '@${comment.replyToUsername} ',
+                            style: const TextStyle(
+                              color: AppColors.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        TextSpan(text: comment.content),
+                      ],
+                    ),
+                    style: TextStyle(fontSize: isReply ? 13.5 : 14.5, height: 1.4),
+                  ),
+                  TextButton(
+                    onPressed: () => _startReply(comment),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.onSurfaceVariant,
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      minimumSize: const Size(44, 32),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: const Text('ردّ',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  ),
+                ],
+              ),
+            ),
+            // القلب في الطرف كتيك توك: يُضغط دون فتح شيء.
+            InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: () => _toggleLike(comment),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+                child: Column(
+                  children: [
+                    Icon(
+                      comment.isLikedByMe ? Icons.favorite : Icons.favorite_border,
+                      size: 18,
+                      color: comment.isLikedByMe
+                          ? const Color(0xFFFF3B6B)
+                          : AppColors.onSurfaceVariant,
+                    ),
+                    if (comment.likesCount > 0)
+                      Text('${comment.likesCount}',
+                          style: const TextStyle(
+                              fontSize: 11, color: AppColors.onSurfaceVariant)),
                   ],
                 ),
-                const SizedBox(height: 2),
-                Text.rich(
-                  TextSpan(
-                    children: [
-                      if (comment.replyToUsername != null)
-                        TextSpan(
-                          text: '@${comment.replyToUsername} ',
-                          style: const TextStyle(
-                            color: AppColors.primary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      TextSpan(text: comment.content),
-                    ],
-                  ),
-                  style: const TextStyle(fontSize: 13, height: 1.35),
-                ),
-                TextButton(
-                  onPressed: () => _startReply(comment),
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.onSurfaceVariant,
-                    visualDensity: VisualDensity.compact,
-                    padding: EdgeInsets.zero,
-                    minimumSize: const Size(44, 32),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: const Text('ردّ',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                ),
-              ],
+              ),
             ),
-          ),
-          if (canDelete)
-            IconButton(
-              tooltip: 'حذف',
-              icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.onSurfaceVariant),
-              onPressed: () => _delete(comment),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

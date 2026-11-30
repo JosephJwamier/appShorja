@@ -61,7 +61,15 @@ class _CreateReelScreenState extends State<CreateReelScreen> {
   void dispose() {
     _captionController.dispose();
     _previewController?.dispose();
+    _discardCompressed(_compressedVideoPath);
     super.dispose();
+  }
+
+  /// النسخة المضغوطة ملف مؤقت بعشرات الميغابايتات، وكانت تبقى في ذاكرة
+  /// الهاتف بعد كل ريل (وبعد كل فيديو أُعيد اختياره) حتى تمتلئ.
+  static void _discardCompressed(String? path) {
+    if (path == null) return;
+    File(path).delete().catchError((_) => File(path));
   }
 
   Future<void> _pickVideo(ImageSource source) async {
@@ -103,6 +111,7 @@ class _CreateReelScreenState extends State<CreateReelScreen> {
   }
 
   Future<void> _compressAndExtractThumbnail(String sourcePath) async {
+    _discardCompressed(_compressedVideoPath);
     setState(() {
       _isCompressing = true;
       _compressProgress = 0;
@@ -113,7 +122,12 @@ class _CreateReelScreenState extends State<CreateReelScreen> {
     try {
       final result = await _compressor.compressVideo(
         sourcePath,
-        const VVideoCompressionConfig.medium(),
+        // 720p بمعدّل 2.5 ميغابت بدل 1.8 في الإعداد الجاهز: البائع يصوّر قماشاً
+        // وخياطةً وبطاقات أسعار، وتفاصيلها أوّل ما يضيع بالضغط. الفرق نحو
+        // 8 ميغابايت لريل الدقيقة والنصف، والحدّ على الخادم 100.
+        const VVideoCompressionConfig.medium(
+          advanced: VVideoAdvancedConfig(videoBitrate: 2500000),
+        ),
         onProgress: (progress) {
           if (mounted) setState(() => _compressProgress = progress);
         },
@@ -128,7 +142,11 @@ class _CreateReelScreenState extends State<CreateReelScreen> {
       );
       if (thumb == null) throw Exception('تعذّر استخراج صورة مصغّرة من الفيديو');
 
-      if (!mounted) return;
+      if (!mounted) {
+        // أُغلقت الشاشة أثناء الضغط: لا أحد سيرفع هذا الملف.
+        _discardCompressed(result.compressedFilePath);
+        return;
+      }
       setState(() {
         _compressedVideoPath = result.compressedFilePath;
         _thumbnailBytes = thumb;

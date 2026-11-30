@@ -249,7 +249,8 @@ class _MyItemsScreenState extends State<MyItemsScreen> {
                                 ],
                               ),
                             ),
-                            if (!isDraft)
+                            // السعر الثابت وحده: على مزاد كان المحرّر يفشل دائماً.
+                            if (!isDraft && item.listingType == 'fixed')
                               IconButton(
                                 icon: const Icon(
                                   Icons.sell_outlined,

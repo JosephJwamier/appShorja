@@ -11,6 +11,15 @@ class StoreProvider extends ChangeNotifier {
   bool _isUpdating = false;
   String? _errorMessage;
 
+  /// يُمسح عند الخروج: ما كان لهذا الحساب لا يبقى على الشاشة لمن
+  /// يمسك الهاتف بعده (AuthGate._onAuthChanged).
+  void clearForSignOut() {
+    _myStore = null;
+    _errorMessage = null;
+    notifyListeners();
+  }
+
+
   Store? get myStore => _myStore;
   bool get isCreating => _isCreating;
   bool get isUpdating => _isUpdating;

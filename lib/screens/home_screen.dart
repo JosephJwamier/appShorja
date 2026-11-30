@@ -65,10 +65,10 @@ class _HomeScreenState extends State<HomeScreen> implements RefreshableTab {
     if (!mounted) return;
     final pos = _scrollController.position;
     if (pos.pixels >= pos.maxScrollExtent - 300) {
-      final token = context.read<AuthProvider>().accessToken;
-      if (token != null) {
-        context.read<HomeItemsProvider>().loadMore(accessToken: token);
-      }
+      // الضيف يتصفّح برمز فارغ: الصفحة الثانية له كالأولى.
+      context
+          .read<HomeItemsProvider>()
+          .loadMore(accessToken: context.read<AuthProvider>().browseToken);
     }
   }
 

@@ -146,6 +146,10 @@ class LiveBroadcastConnection {
 
   bool _disposed = false;
 
+  /// Set once [reconnect] has closed [_pc], which can happen while this
+  /// object still owns the camera (the new publish failed).
+  bool _pcClosed = false;
+
   LiveBroadcastConnection._(this._pc, this.localStream);
 
   static Future<LiveBroadcastConnection> publish(
@@ -158,14 +162,9 @@ class LiveBroadcastConnection {
     }
 
     final stream = await _openCamera();
-    final pc = await _newConnection(credentials);
-    pc.onConnectionState = (state) => onState?.call(_stateOf(state));
-    for (final track in stream.getTracks()) {
-      await pc.addTrack(track, stream);
-    }
-
     try {
-      await _exchangeSdp(pc, url);
+      final pc = await _publishOn(credentials, stream, onState);
+      return LiveBroadcastConnection._(pc, stream);
     } catch (_) {
       // Release the camera before rethrowing: a failed attempt that keeps
       // the lens open means the retry cannot get it.
@@ -173,43 +172,139 @@ class LiveBroadcastConnection {
         await track.stop();
       }
       await stream.dispose();
+      rethrow;
+    }
+  }
+
+  /// A new peer connection carrying [stream] to the WHIP URL in
+  /// [credentials]. Closes its own connection on failure; the stream is the
+  /// caller's.
+  static Future<RTCPeerConnection> _publishOn(
+    LiveStreamCredentials credentials,
+    MediaStream stream,
+    LiveMediaStateCallback? onState,
+  ) async {
+    final url = credentials.whipUrl;
+    if (url == null || url.isEmpty) {
+      throw const LiveMediaException('لم يصل عنوان النشر من الخادم');
+    }
+    final pc = await _newConnection(credentials);
+    pc.onConnectionState = (state) => onState?.call(_stateOf(state));
+    RTCRtpSender? videoSender;
+    for (final track in stream.getTracks()) {
+      final sender = await pc.addTrack(track, stream);
+      if (track.kind == 'video') videoSender = sender;
+    }
+    try {
+      await _exchangeSdp(pc, url);
+    } catch (_) {
       await pc.close();
       rethrow;
     }
+    if (videoSender != null) await _tuneVideoSender(videoSender);
+    return pc;
+  }
 
-    return LiveBroadcastConnection._(pc, stream);
+  /// Ceiling for the seller's upload. Enough for a clear 720p picture of
+  /// cloth and labels; above it an Iraqi 4G uplink starts dropping packets.
+  static const _maxVideoBitrate = 2500000;
+
+  /// What to give up when the connection weakens. WebRTC's default lowers
+  /// the resolution first, which is right for a face on a call and wrong
+  /// here: a seller shows fabric, stitching and price tags, and the buyer
+  /// needs them sharp more than they need the movement smooth. So the
+  /// picture keeps its size and the frame rate drops instead.
+  ///
+  /// After the answer, not before: the encodings only exist once the
+  /// connection has been negotiated. A phone that refuses the settings
+  /// still streams with the defaults, which is not worth failing over.
+  static Future<void> _tuneVideoSender(RTCRtpSender sender) async {
+    try {
+      final params = sender.parameters;
+      final encodings = params.encodings;
+      if (encodings == null || encodings.isEmpty) {
+        params.encodings = [RTCRtpEncoding(maxBitrate: _maxVideoBitrate, maxFramerate: 30)];
+      } else {
+        for (final e in encodings) {
+          e.maxBitrate = _maxVideoBitrate;
+          e.maxFramerate = 30;
+          e.scaleResolutionDownBy = 1.0;
+        }
+      }
+      params.degradationPreference = RTCDegradationPreference.MAINTAIN_RESOLUTION;
+      await sender.setParameters(params);
+    } catch (_) {}
+  }
+
+  /// Publishes the same camera again on a new connection, with
+  /// [credentials] fetched fresh for this attempt: the ones from the first
+  /// publish may have expired, and SRS checks the token on every publish.
+  ///
+  /// The old connection is closed first, not after: SRS allows one
+  /// publisher per stream, so while it still holds the old one the new
+  /// offer is refused as busy. Its state callback is cut before closing, or
+  /// the close itself would report `failed` and start another reconnect.
+  ///
+  /// The camera stays open throughout, so the seller's preview never goes
+  /// black. On success the returned object owns the camera and this one is
+  /// spent; on failure this one still owns it and can be retried.
+  Future<LiveBroadcastConnection> reconnect(
+    LiveStreamCredentials credentials, {
+    LiveMediaStateCallback? onState,
+  }) async {
+    if (_disposed) {
+      throw const LiveMediaException('انتهى هذا الاتصال');
+    }
+    if (!_pcClosed) {
+      _pcClosed = true;
+      _pc.onConnectionState = null;
+      await _pc.close();
+    }
+    final pc = await _publishOn(credentials, localStream, onState);
+    _disposed = true; // the camera now belongs to the new connection
+    return LiveBroadcastConnection._(pc, localStream);
   }
 
   /// The seller films merchandise, so the back camera is the useful
-  /// default. 720p portrait is what every phone we support can capture and
-  /// roughly what an Iraqi mobile uplink can carry; if a camera cannot
-  /// meet that floor we take whatever it offers rather than refuse to go
-  /// live over a resolution.
+  /// default. 720p is what every phone we support can capture and roughly
+  /// what an Iraqi mobile uplink can carry.
+  ///
+  /// Asked for in landscape (1280×720) although the phone is held upright:
+  /// camera sensors list their sizes that way and the picture is rotated
+  /// afterwards. The old request, 720×1280, matched no size the sensor
+  /// offers, so on many phones it failed and the fallback below opened
+  /// the camera at the driver's default — often 640×480.
+  ///
+  /// Then 540p, then whatever the camera gives: a weak camera goes live in
+  /// lower quality rather than not at all.
   static Future<MediaStream> _openCamera() async {
-    const preferred = <String, dynamic>{
-      'audio': true,
-      'video': {
-        'mandatory': {
-          'minWidth': '720',
-          'minHeight': '1280',
-          'minFrameRate': '24',
-        },
-        'facingMode': 'environment',
-        'optional': <dynamic>[],
-      },
-    };
-    try {
-      return await navigator.mediaDevices.getUserMedia(preferred);
-    } catch (_) {
-      try {
-        return await navigator.mediaDevices.getUserMedia(const {
+    Map<String, dynamic> sized(String w, String h) => {
           'audio': true,
-          'video': {'facingMode': 'environment'},
-        });
+          'video': {
+            'mandatory': {
+              'minWidth': w,
+              'minHeight': h,
+              'minFrameRate': '24',
+            },
+            'facingMode': 'environment',
+            'optional': <dynamic>[],
+          },
+        };
+    for (final constraints in [
+      sized('1280', '720'),
+      sized('960', '540'),
+      <String, dynamic>{
+        'audio': true,
+        'video': {'facingMode': 'environment'},
+      },
+    ]) {
+      try {
+        return await navigator.mediaDevices.getUserMedia(constraints);
       } catch (_) {
-        throw const LiveMediaException('تعذّر فتح الكاميرا أو الميكروفون');
+        continue;
       }
     }
+    throw const LiveMediaException('تعذّر فتح الكاميرا أو الميكروفون');
   }
 
   MediaStreamTrack? get _videoTrack {
@@ -234,7 +329,11 @@ class LiveBroadcastConnection {
       await track.stop();
     }
     await localStream.dispose();
-    await _pc.close();
+    if (!_pcClosed) {
+      _pcClosed = true;
+      _pc.onConnectionState = null;
+      await _pc.close();
+    }
   }
 }
 
@@ -288,6 +387,10 @@ class LiveWatchConnection {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    // Cut the callbacks first: closing reports `failed`, and a screen that
+    // reconnects on `failed` would otherwise answer its own hang-up.
+    _pc.onConnectionState = null;
+    _pc.onTrack = null;
     await _pc.close();
   }
 }

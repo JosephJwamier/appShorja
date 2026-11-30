@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 import '../../models/live_comment.dart';
+import '../../theme/app_colors.dart';
 
-/// Presentational live-comments overlay (list + input) shared by the
-/// broadcast and viewer screens. All state (the comment list, WebSocket
-/// connection, sending) is owned by the parent screen — this widget is
-/// purely controlled, matching this app's existing pattern of keeping
-/// real-time state local to the screen rather than in a Provider.
+/// Presentational live-comments overlay (pinned comment, list, quick replies,
+/// input) shared by the broadcast and viewer screens. All state (the comment
+/// list, WebSocket, sending) is owned by the parent screen.
 ///
-/// New comments slide/fade in at the bottom and push older ones up; a top
-/// gradient mask fades comments out as they near the top edge, and the
-/// buffer is capped so very long streams don't keep every comment mounted
-/// (TikTok-style live comment feed).
+/// The feed is anchored to the bottom, like TikTok's: the list is reversed,
+/// so the newest comment always sits just above the input — even when the
+/// stream has only one — and older ones climb and fade out at the top. A
+/// viewer who scrolled up to read is left there; a «تعليقات جديدة» chip
+/// takes them back down.
 class LiveCommentsPanel extends StatefulWidget {
   final List<LiveComment> comments;
   final int? currentUserId;
@@ -24,6 +24,14 @@ class LiveCommentsPanel extends StatefulWidget {
   /// يعرض زرّاً لا يفعل شيئاً.
   final VoidCallback? onShare;
 
+  /// التعليق المثبّت أعلى القائمة، وأدوات التثبيت (للتاجر والمشرفين).
+  final LiveComment? pinned;
+  final ValueChanged<LiveComment>? onPin;
+  final VoidCallback? onUnpin;
+
+  /// ردود بضغطة واحدة فوق حقل الكتابة: كثيرون لا يكتبون لكنهم يضغطون.
+  final List<String> quickReplies;
+
   const LiveCommentsPanel({
     super.key,
     required this.comments,
@@ -34,6 +42,10 @@ class LiveCommentsPanel extends StatefulWidget {
     this.onDelete,
     this.onBan,
     this.canComment = true,
+    this.pinned,
+    this.onPin,
+    this.onUnpin,
+    this.quickReplies = const [],
   });
 
   @override
@@ -41,20 +53,32 @@ class LiveCommentsPanel extends StatefulWidget {
 }
 
 class _LiveCommentsPanelState extends State<LiveCommentsPanel> {
-  static const _maxVisible = 50;
+  static const _maxVisible = 60;
   static const _transitionDuration = Duration(milliseconds: 320);
 
   final _controller = TextEditingController();
   final _scrollController = ScrollController();
   final _listKey = GlobalKey<AnimatedListState>();
+
+  /// Newest first: index 0 is the bottom row of the reversed list.
   late final List<LiveComment> _displayed;
+
+  /// Arrived while the viewer was reading further up.
+  int _unseen = 0;
+
+  bool get _atBottom =>
+      !_scrollController.hasClients || _scrollController.offset <= 24;
 
   @override
   void initState() {
     super.initState();
-    _displayed = widget.comments.length > _maxVisible
-        ? widget.comments.sublist(widget.comments.length - _maxVisible)
-        : List.of(widget.comments);
+    final start = widget.comments.length > _maxVisible
+        ? widget.comments.length - _maxVisible
+        : 0;
+    _displayed = widget.comments.sublist(start).reversed.toList();
+    _scrollController.addListener(() {
+      if (_unseen > 0 && _atBottom) setState(() => _unseen = 0);
+    });
   }
 
   @override
@@ -75,40 +99,33 @@ class _LiveCommentsPanelState extends State<LiveCommentsPanel> {
       );
     }
 
-    // New comments, in source order. A large batch (initial history load)
-    // is inserted instantly; single real-time arrivals get the slide/fade.
+    // New comments, oldest of them first so the newest lands at index 0.
+    // A large batch (history load) goes in instantly; live ones animate.
     final added =
         widget.comments.where((c) => !displayedIds.contains(c.id)).toList();
     final isBulkLoad = added.length > 3;
+    final wasAtBottom = _atBottom;
     for (final comment in added) {
-      _displayed.add(comment);
+      _displayed.insert(0, comment);
       _listKey.currentState?.insertItem(
-        _displayed.length - 1,
+        0,
         duration: isBulkLoad ? Duration.zero : _transitionDuration,
       );
     }
 
-    // Cap the buffer so long-running streams don't accumulate forever —
-    // the oldest visible comment fades out at the top as it's dropped.
+    // Cap the buffer: the oldest, already faded at the top, is dropped.
     while (_displayed.length > _maxVisible) {
-      _displayed.removeAt(0);
+      final last = _displayed.length - 1;
+      _displayed.removeAt(last);
       _listKey.currentState?.removeItem(
-        0,
+        last,
         (context, animation) => const SizedBox.shrink(),
         duration: Duration.zero,
       );
     }
 
-    if (added.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_scrollController.hasClients) {
-          _scrollController.animateTo(
-            _scrollController.position.maxScrollExtent,
-            duration: const Duration(milliseconds: 250),
-            curve: Curves.easeOut,
-          );
-        }
-      });
+    if (added.isNotEmpty && !wasAtBottom && !isBulkLoad) {
+      setState(() => _unseen += added.length);
     }
   }
 
@@ -119,75 +136,181 @@ class _LiveCommentsPanelState extends State<LiveCommentsPanel> {
     super.dispose();
   }
 
-  void _submit() {
-    final text = _controller.text.trim();
+  void _submit([String? quick]) {
+    final text = (quick ?? _controller.text).trim();
     if (text.isEmpty) return;
     widget.onSend(text);
-    _controller.clear();
+    if (quick == null) _controller.clear();
+    _jumpToNewest();
+  }
+
+  void _jumpToNewest() {
+    setState(() => _unseen = 0);
+    if (_scrollController.hasClients) {
+      _scrollController.animateTo(0,
+          duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+    }
+  }
+
+  bool _canDelete(LiveComment c) =>
+      widget.onDelete != null &&
+      (widget.isModerator || c.userId == widget.currentUserId);
+
+  bool _canBan(LiveComment c) =>
+      widget.onBan != null && widget.isModerator && c.userId != widget.currentUserId;
+
+  bool _canPin() => widget.onPin != null && widget.isModerator;
+
+  /// Long press: the comment's actions in a sheet, instead of small icons on
+  /// every row that crowd the text and get pressed by mistake.
+  Future<void> _openActions(LiveComment comment) async {
+    final actions = <(IconData, String, VoidCallback)>[
+      if (_canPin()) (Icons.push_pin_outlined, 'تثبيت أعلى التعليقات', () => widget.onPin!(comment)),
+      if (_canDelete(comment)) (Icons.delete_outline, 'حذف التعليق', () => widget.onDelete!(comment)),
+      if (_canBan(comment)) (Icons.block, 'حظر ${comment.username}', () => widget.onBan!(comment)),
+    ];
+    if (actions.isEmpty) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(comment.content,
+                    maxLines: 2, overflow: TextOverflow.ellipsis),
+              ),
+              for (final a in actions)
+                ListTile(
+                  leading: Icon(a.$1),
+                  title: Text(a.$2),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    a.$3();
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  static const _nameColors = [
+    Color(0xFF7FDBFF), Color(0xFFFFB86C), Color(0xFFB9F18D), Color(0xFFFF9AC1),
+    Color(0xFFC3A6FF), Color(0xFF8BE9FD), Color(0xFFFFE08A),
+  ];
+
+  /// Each commenter keeps one colour for the whole stream, so a
+  /// conversation between two people can be followed at a glance.
+  static Color _colorFor(int userId) => _nameColors[userId.abs() % _nameColors.length];
+
+  static const _textShadow = [Shadow(blurRadius: 3, color: Colors.black87)];
+
+  Widget _avatar(LiveComment c, {double size = 26}) {
+    final letter = c.username.isEmpty ? '؟' : c.username.characters.first.toUpperCase();
+    return CircleAvatar(
+      radius: size / 2,
+      backgroundColor: c.isHost ? AppColors.gold : _colorFor(c.userId).withValues(alpha: 0.85),
+      child: Text(letter,
+          style: TextStyle(
+              fontSize: size * 0.45, fontWeight: FontWeight.bold, color: Colors.black87)),
+    );
+  }
+
+  Widget _bubble(LiveComment comment) {
+    final maxWidth = MediaQuery.sizeOf(context).width * 0.75;
+    final nameColor = comment.isHost ? AppColors.gold : _colorFor(comment.userId);
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: Container(
+          padding: const EdgeInsetsDirectional.fromSTEB(6, 5, 12, 6),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.38),
+            borderRadius: BorderRadius.circular(18),
+            border: comment.isHost
+                ? Border.all(color: AppColors.gold.withValues(alpha: 0.8))
+                : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _avatar(comment),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(comment.username,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.bold,
+                                  color: nameColor,
+                                  shadows: _textShadow)),
+                        ),
+                        if (comment.isHost) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: AppColors.gold,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Text('التاجر',
+                                style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.black)),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 1),
+                    Text(comment.content,
+                        style: const TextStyle(
+                            fontSize: 14.5,
+                            height: 1.3,
+                            color: Colors.white,
+                            shadows: _textShadow)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildItem(LiveComment comment, Animation<double> animation) {
-    final canDelete = widget.onDelete != null &&
-        (widget.isModerator || comment.userId == widget.currentUserId);
-    final canBan = widget.onBan != null &&
-        widget.isModerator &&
-        comment.userId != widget.currentUserId;
-    final curved = CurvedAnimation(parent: animation, curve: Curves.easeOut);
+    final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
     return SizeTransition(
       sizeFactor: curved,
+      axisAlignment: 1,
       child: FadeTransition(
         opacity: curved,
         child: SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(0, 0.4),
-            end: Offset.zero,
-          ).animate(curved),
+          // Rises from below, the way the feed then moves.
+          position: Tween<Offset>(begin: const Offset(0, 0.6), end: Offset.zero)
+              .animate(curved),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 3),
-            child: Row(
-              textDirection: TextDirection.rtl,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: RichText(
-                      textAlign: TextAlign.right,
-                      text: TextSpan(
-                        style:
-                            const TextStyle(fontSize: 13, color: Colors.white),
-                        children: [
-                          TextSpan(
-                            text: '${comment.username}  ',
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                          TextSpan(text: comment.content),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                if (canBan)
-                  IconButton(
-                    icon: const Icon(Icons.block, size: 16, color: Colors.white70),
-                    tooltip: 'حظر ${comment.username}',
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                    onPressed: () => widget.onBan!(comment),
-                  ),
-                if (canDelete)
-                  IconButton(
-                    icon: const Icon(Icons.close, size: 16, color: Colors.white70),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                    onPressed: () => widget.onDelete!(comment),
-                  ),
-              ],
+            child: GestureDetector(
+              onLongPress: () => _openActions(comment),
+              child: _bubble(comment),
             ),
           ),
         ),
@@ -195,39 +318,122 @@ class _LiveCommentsPanelState extends State<LiveCommentsPanel> {
     );
   }
 
+  Widget _pinnedBar(LiveComment pinned) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+      padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 4, 6),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.gold.withValues(alpha: 0.6)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.push_pin, size: 16, color: AppColors.gold),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text.rich(
+              TextSpan(children: [
+                TextSpan(
+                    text: '${pinned.username}: ',
+                    style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.gold)),
+                TextSpan(text: pinned.content),
+              ]),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13, color: Colors.white),
+            ),
+          ),
+          if (widget.isModerator && widget.onUnpin != null)
+            IconButton(
+              icon: const Icon(Icons.close, size: 16, color: Colors.white70),
+              tooltip: 'إلغاء التثبيت',
+              visualDensity: VisualDensity.compact,
+              onPressed: widget.onUnpin,
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _quickRepliesRow() {
+    return SizedBox(
+      height: 34,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        itemCount: widget.quickReplies.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 6),
+        itemBuilder: (context, i) {
+          final text = widget.quickReplies[i];
+          return ActionChip(
+            label: Text(text, style: const TextStyle(color: Colors.white, fontSize: 13)),
+            backgroundColor: Colors.black.withValues(alpha: 0.4),
+            side: const BorderSide(color: Colors.white24),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            visualDensity: VisualDensity.compact,
+            onPressed: () => _submit(text),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final height = (MediaQuery.sizeOf(context).height * 0.30).clamp(170.0, 300.0);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (widget.pinned != null) _pinnedBar(widget.pinned!),
         SizedBox(
-          height: 180,
-          child: ShaderMask(
-            shaderCallback: (rect) => const LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Colors.transparent, Colors.white],
-              stops: [0.0, 0.3],
-            ).createShader(rect),
-            blendMode: BlendMode.dstIn,
-            child: AnimatedList(
-              key: _listKey,
-              controller: _scrollController,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              initialItemCount: _displayed.length,
-              itemBuilder: (context, index, animation) {
-                if (index < 0 || index >= _displayed.length) {
-                  return const SizedBox.shrink();
-                }
-                return _buildItem(_displayed[index], animation);
-              },
-            ),
+          height: height,
+          child: Stack(
+            children: [
+              ShaderMask(
+                shaderCallback: (rect) => const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Colors.transparent, Colors.white],
+                  stops: [0.0, 0.35],
+                ).createShader(rect),
+                blendMode: BlendMode.dstIn,
+                child: AnimatedList(
+                  key: _listKey,
+                  controller: _scrollController,
+                  reverse: true,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  initialItemCount: _displayed.length,
+                  itemBuilder: (context, index, animation) {
+                    if (index < 0 || index >= _displayed.length) {
+                      return const SizedBox.shrink();
+                    }
+                    return _buildItem(_displayed[index], animation);
+                  },
+                ),
+              ),
+              if (_unseen > 0)
+                Positioned(
+                  bottom: 6,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: ActionChip(
+                      avatar: const Icon(Icons.arrow_downward, size: 16),
+                      label: Text('$_unseen تعليقات جديدة'),
+                      onPressed: _jumpToNewest,
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
+        if (widget.canComment && widget.quickReplies.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          _quickRepliesRow(),
+        ],
         // الشريط يظهر إن كان هناك ما يُعرض فيه: حقل تعليق أو زرّ مشاركة.
-        // ربطُه بـcanComment وحده كان سيُخفي المشاركة عمّن لا يستطيع
-        // التعليق — ومشاركة البثّ ليست تعليقاً عليه.
         if (widget.canComment || widget.onShare != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -239,31 +445,29 @@ class _LiveCommentsPanelState extends State<LiveCommentsPanel> {
                     onPressed: _submit,
                   ),
                 if (widget.canComment)
-                Expanded(
-                  child: TextField(
-                    controller: _controller,
-                    textAlign: TextAlign.right,
-                    style: const TextStyle(color: Colors.white),
-                    decoration: InputDecoration(
-                      hintText: 'اكتب تعليقاً...',
-                      hintStyle: const TextStyle(color: Colors.white54),
-                      filled: true,
-                      fillColor: Colors.black.withValues(alpha: 0.35),
-                      contentPadding:
-                          const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(24),
-                        borderSide: BorderSide.none,
+                  Expanded(
+                    child: TextField(
+                      controller: _controller,
+                      textAlign: TextAlign.right,
+                      maxLength: 300,
+                      style: const TextStyle(color: Colors.white),
+                      decoration: InputDecoration(
+                        hintText: 'اكتب تعليقاً...',
+                        counterText: '',
+                        hintStyle: const TextStyle(color: Colors.white54),
+                        filled: true,
+                        fillColor: Colors.black.withValues(alpha: 0.35),
+                        contentPadding:
+                            const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(24),
+                          borderSide: BorderSide.none,
+                        ),
                       ),
+                      onSubmitted: (_) => _submit(),
                     ),
-                    onSubmitted: (_) => _submit(),
                   ),
-                ),
                 if (!widget.canComment) const Spacer(),
-                // الطرف المقابل لزرّ الإرسال: الصفّ يُرتَّب من اليمين في
-                // RTL، فالإرسال أوّلاً عند اليمين والمشاركة آخراً عند
-                // اليسار — طرفان متباعدان لا زرّان متجاوران يُضغط أحدهما
-                // بدل الآخر.
                 if (widget.onShare != null)
                   IconButton(
                     icon: const Icon(Icons.share, color: Colors.white),

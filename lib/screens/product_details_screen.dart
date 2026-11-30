@@ -141,10 +141,15 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
       if (store == null || !mounted) return;
       final myCoupons = await StoreService().fetchMyCoupons(accessToken: token);
       if (!mounted) return;
+      // الكوبون يُستعمل برقم موثّق فقط (الخادم يرفضه بغيره): لا يُعرض
+      // في الاختيار ما سيُرفض عند الحجز.
+      final verified = auth.user?.phoneVerified ?? false;
       setState(() {
-        _eligibleCoupons = myCoupons
-            .where((c) => c.coupon.store == store.id && c.isUsable)
-            .toList();
+        _eligibleCoupons = verified
+            ? myCoupons
+                .where((c) => c.coupon.store == store.id && c.isUsable)
+                .toList()
+            : [];
       });
     } catch (_) {
       // Coupons are a bonus feature — silently ignore failures.
@@ -1583,8 +1588,8 @@ class _SimilarProductsState extends State<_SimilarProducts> {
   }
 
   Future<List<FixedListing>> _load() {
-    final accessToken = context.read<AuthProvider>().accessToken;
-    if (accessToken == null) return Future.value(const []);
+    // قراءة عامة: الضيف يرى المنتجات المشابهة كالمسجّل.
+    final accessToken = context.read<AuthProvider>().browseToken;
     return ItemService().fetchSimilarListings(
       accessToken: accessToken,
       listingId: widget.listingId,

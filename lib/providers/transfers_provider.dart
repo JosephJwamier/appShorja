@@ -17,6 +17,16 @@ class TransfersProvider extends ChangeNotifier {
 
   final _states = {for (final t in TransferTab.values) t: TabState()};
 
+  /// يُمسح عند الخروج: ما كان لهذا الحساب لا يبقى على الشاشة لمن
+  /// يمسك الهاتف بعده (AuthGate._onAuthChanged).
+  void clearForSignOut() {
+    for (final t in TransferTab.values) {
+      _states[t] = TabState();
+    }
+    notifyListeners();
+  }
+
+
   TabState stateOf(TransferTab tab) => _states[tab]!;
 
   /// Resale agreements sent to this user (as item owner) still awaiting

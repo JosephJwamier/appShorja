@@ -16,6 +16,7 @@ import '../services/notification_service.dart';
 import '../services/store_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/formatters.dart';
+import '../utils/auth_gate.dart';
 import '../utils/share_helper.dart';
 import '../widgets/live/live_store_avatar.dart';
 import '../widgets/report_bottom_sheet.dart';
@@ -23,6 +24,7 @@ import 'auction_details_screen.dart';
 import 'product_details_screen.dart';
 import 'reels/reel_list_viewer_screen.dart';
 import '../widgets/reels/reel_grid_tile.dart';
+import 'account_settings_screen.dart';
 import 'store_chat_screen.dart';
 import 'store_reviews_screen.dart';
 import '../widgets/store/store_badges.dart';
@@ -174,6 +176,9 @@ class _StoreProfileScreenState extends State<StoreProfileScreen>
   }
 
   Future<void> _toggleFollow() async {
+    // الضيف كان يضغط فلا يحدث شيء: يُطلب منه الدخول كبقية الأزرار.
+    if (!await requireAuth(context, reason: 'لتتابع هذا المتجر')) return;
+    if (!mounted) return;
     final token = context.read<AuthProvider>().accessToken;
     if (token == null) return;
     setState(() => _followBusy = true);
@@ -852,6 +857,16 @@ class _CouponsRowState extends State<_CouponsRow> {
     }
   }
 
+  /// يفتح إعدادات الحساب لتوثيق الرقم، ثم يعيد تحميل الكوبونات ليظهر
+  /// زرّ الجمع إن وُثّق.
+  Future<void> _verifyPhone() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const AccountSettingsScreen()),
+    );
+    if (mounted) await _load();
+  }
+
   Future<void> _collect(StoreCoupon c) async {
     final token = context.read<AuthProvider>().accessToken ?? '';
     setState(() => _collecting.add(c.id));
@@ -901,6 +916,10 @@ class _CouponsRowState extends State<_CouponsRow> {
   Widget _couponCard(StoreCoupon c) {
     final collected = _collectedIds.contains(c.id);
     final busy = _collecting.contains(c.id);
+    final needsPhone = !collected && c.collectBlocker == 'phone_unverified';
+    // نفد، أو جُمع برقم هاتفه من حساب آخر: لا جمع، والزر يقول لماذا.
+    final takenByNumber = !collected && c.collectBlocker == 'taken_by_number';
+    final exhausted = !collected && (c.collectBlocker == 'exhausted' || takenByNumber);
     return Container(
       width: 190,
       padding: const EdgeInsets.all(12),
@@ -941,7 +960,11 @@ class _CouponsRowState extends State<_CouponsRow> {
             width: double.infinity,
             height: 30,
             child: ElevatedButton(
-              onPressed: (collected || busy) ? null : () => _collect(c),
+              onPressed: (collected || busy || exhausted)
+                  ? null
+                  : needsPhone
+                      ? () => _verifyPhone()
+                      : () => _collect(c),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primaryContainer,
                 foregroundColor: Colors.white,
@@ -958,7 +981,16 @@ class _CouponsRowState extends State<_CouponsRow> {
                       height: 14,
                       child: CircularProgressIndicator(
                           strokeWidth: 2, color: Colors.white))
-                  : Text(collected ? 'تم الجمع ✓' : 'جمع الكوبون',
+                  : Text(
+                      collected
+                          ? 'تم الجمع ✓'
+                          : needsPhone
+                              ? 'وثّق رقمك لتجمعه'
+                              : takenByNumber
+                                  ? 'جُمع برقمك من قبل'
+                                  : exhausted
+                                      ? 'نفدت الكمية'
+                                      : 'جمع الكوبون',
                       style: const TextStyle(
                           fontSize: 12, fontWeight: FontWeight.bold)),
             ),
@@ -1224,8 +1256,7 @@ class _StoreReelsTabState extends State<_StoreReelsTab>
     if (position.pixels < position.maxScrollExtent - 400) return;
     final provider = context.read<ReelsProvider>();
     if (!provider.storeReelsHasMore || provider.isLoadingMoreStoreReels) return;
-    final token = context.read<AuthProvider>().accessToken;
-    if (token != null) provider.loadMoreStoreReels(accessToken: token);
+    provider.loadMoreStoreReels(accessToken: context.read<AuthProvider>().browseToken);
   }
 
   Future<void> _refresh() async {

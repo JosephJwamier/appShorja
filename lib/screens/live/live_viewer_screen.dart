@@ -15,6 +15,7 @@ import '../../models/live_comment.dart';
 import '../../models/live_session.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/live_sessions_provider.dart';
+import '../../services/api_client.dart';
 import '../../services/auction_service.dart';
 import '../../services/live_media_client.dart';
 import '../../services/live_session_service.dart';
@@ -23,6 +24,8 @@ import '../../services/notification_service.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/formatters.dart';
 import '../../utils/share_helper.dart';
+import '../../widgets/live/floating_hearts.dart';
+import '../../widgets/live/live_activity_ticker.dart';
 import '../../widgets/live/live_comments_panel.dart';
 import '../../widgets/live/live_product_control_sheets.dart';
 import '../../widgets/live/live_viewers_sheet.dart';
@@ -84,6 +87,9 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
   String? _loadError;
   bool _streamEnded = false;
 
+  /// التاجر انقطع: الصورة متجمّدة والحجز موقوف حتى يعود (أو ينتهي البث).
+  bool _sellerAway = false;
+
   LiveWatchConnection? _watch;
   final _remoteRenderer = RTCVideoRenderer();
   bool _hasWebrtcPicture = false;
@@ -92,12 +98,43 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
   bool _triedHls = false;
   String? _mediaError;
 
+  /// Bumped by every media restart. Each attempt captures it, and a
+  /// callback from an attempt that has since been replaced does nothing:
+  /// a late `onStream` from a torn-down connection must not put a dead
+  /// renderer back on screen.
+  int _mediaGen = 0;
+  int _mediaAttempts = 0;
+  Timer? _mediaRetryTimer;
+  Timer? _mediaStallTimer;
+
+  /// While on HLS, a WebRTC connection tried in the background. HLS runs
+  /// seconds behind, which loses auctions, so the viewer is moved back the
+  /// moment this one shows a picture — and HLS keeps playing until then.
+  LiveWatchConnection? _probe;
+  Timer? _probeTimer;
+  int _probeAttempts = 0;
+
   WebSocketChannel? _channel;
   StreamSubscription? _subscription;
   Timer? _reconnectTimer;
   int _reconnectAttempts = 0;
 
   final List<LiveComment> _comments = [];
+  LiveComment? _pinned;
+
+  /// القلوب الطائرة: تُرسم فور النقر، وتُرسل للخادم دفعةً كل ثانيتين
+  /// لا نقرةً نقرة — جمهورٌ ينقر بلا توقّف كان سيُغرق الخادم بالطلبات.
+  final _heartsKey = GlobalKey<FloatingHeartsState>();
+  final _tickerKey = GlobalKey<LiveActivityTickerState>();
+  int _pendingHearts = 0;
+  Timer? _heartsFlushTimer;
+
+  /// يزداد مع كل مزايدة فيومض السعر: المزاد يُرى يتحرّك لا يُقرأ فقط.
+  int _bidPulse = 0;
+
+  static const _quickReplies = [
+    'كم السعر؟', 'متوفر مقاسات؟', 'أريده 😍', 'يوصل لمحافظتي؟', '🔥🔥🔥', '👏👏',
+  ];
   bool _isCapturing = false;
   int _reserveCooldownSeconds = 0;
   Timer? _cooldownTimer;
@@ -132,6 +169,8 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
       if (!mounted) return;
       setState(() {
         _session = session;
+        _sellerAway = session.sellerAway;
+        _pinned = session.pinnedComment;
         _nowShowing = session.currentNowShowing;
         _liveAuction = session.currentLiveAuction;
       });
@@ -152,38 +191,54 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
   bool get _videoReady =>
       _hasWebrtcPicture || (_hlsController?.value.isInitialized ?? false);
 
+  bool get _mediaStopped => !mounted || _streamEnded || _banned;
+
+  Future<LiveStreamCredentials> _freshCredentials() async {
+    // Every attempt re-fetches: the token inside the URLs is checked by SRS
+    // on each play, and the one from the first attempt may have expired.
+    await ApiClient.instance.freshAccessToken();
+    return _service.fetchStreamCredentials(
+      accessToken: _accessToken,
+      sessionId: widget.sessionId,
+      role: 'subscriber',
+    );
+  }
+
   Future<void> _initMedia() async {
+    final gen = _mediaGen;
     final LiveStreamCredentials credentials;
     try {
-      credentials = await _service.fetchStreamCredentials(
-        accessToken: _accessToken,
-        sessionId: widget.sessionId,
-        role: 'subscriber',
-      );
+      credentials = await _freshCredentials();
     } catch (e) {
-      // No credentials means no stream by either road — unlike a WebRTC
-      // failure, there is nothing to fall back to.
-      if (mounted) setState(() => _mediaError = _mediaErrorText(e));
+      // No credentials means no stream by either road, so there is nothing
+      // to fall back to — but a phone that lost its signal gets them back
+      // once the signal returns, so keep asking.
+      if (_mediaStopped || gen != _mediaGen) return;
+      setState(() => _mediaError = _mediaErrorText(e));
+      _scheduleMediaRetry();
       return;
     }
+    if (_mediaStopped || gen != _mediaGen) return;
 
     await _remoteRenderer.initialize();
     try {
       final watch = await LiveWatchConnection.watch(
         credentials,
         onStream: (stream) {
-          if (!mounted) return;
+          if (_mediaStopped || gen != _mediaGen) return;
           _pictureTimeout?.cancel();
+          _mediaAttempts = 0;
           setState(() {
             _remoteRenderer.srcObject = stream;
             _hasWebrtcPicture = true;
+            _mediaError = null;
           });
         },
-        onState: (state) {
-          if (state == LiveMediaState.failed) _fallBackToHls(credentials);
-        },
+        onState: (state) => _onWatchState(state, gen, credentials),
       );
-      if (!mounted) {
+      // Also when it already failed over to HLS while the offer was in
+      // flight: that path disposed of `_watch` before this one was set.
+      if (_mediaStopped || gen != _mediaGen || _triedHls) {
         await watch.dispose();
         return;
       }
@@ -192,27 +247,106 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
       // routinely finish ICE and then drop the media. Rather than leave a
       // spinner forever, take the slow road once the grace period passes.
       _pictureTimeout = Timer(_webrtcPictureGrace, () {
-        if (!_hasWebrtcPicture) _fallBackToHls(credentials);
+        if (gen == _mediaGen && !_hasWebrtcPicture) _fallBackToHls(credentials);
       });
     } catch (_) {
-      await _fallBackToHls(credentials);
+      if (gen == _mediaGen) await _fallBackToHls(credentials);
     }
+  }
+
+  /// A connection that never showed a picture is this network refusing
+  /// WebRTC: HLS. One that was showing it and then dropped is a lost
+  /// signal: try WebRTC again, because HLS is seconds behind for the rest
+  /// of the broadcast. And while the seller is away there is nothing to
+  /// connect to at all; `seller_back` restarts the picture.
+  void _onWatchState(
+      LiveMediaState state, int gen, LiveStreamCredentials credentials) {
+    if (_mediaStopped || gen != _mediaGen) return;
+    switch (state) {
+      case LiveMediaState.live:
+        _mediaStallTimer?.cancel();
+        break;
+      case LiveMediaState.reconnecting:
+        // Often ICE recovers on its own; give it a moment first.
+        _mediaStallTimer?.cancel();
+        _mediaStallTimer = Timer(_mediaStallGrace, () {
+          if (gen == _mediaGen) {
+            _onWatchState(LiveMediaState.failed, gen, credentials);
+          }
+        });
+        break;
+      case LiveMediaState.failed:
+        _mediaStallTimer?.cancel();
+        if (_sellerAway) {
+          _watch?.dispose();
+          _watch = null;
+        } else if (_hasWebrtcPicture) {
+          _scheduleMediaRetry();
+        } else {
+          _fallBackToHls(credentials);
+        }
+        break;
+      case LiveMediaState.connecting:
+        break;
+    }
+  }
+
+  static const _mediaStallGrace = Duration(seconds: 5);
+
+  /// Tears down whatever is playing and starts over from fresh credentials,
+  /// WebRTC first.
+  Future<void> _restartMedia() async {
+    if (_mediaStopped) return;
+    _mediaGen++;
+    _mediaRetryTimer?.cancel();
+    _mediaStallTimer?.cancel();
+    _pictureTimeout?.cancel();
+    _stopProbe();
+    final watch = _watch;
+    final hls = _hlsController;
+    _watch = null;
+    setState(() {
+      _hlsController = null;
+      _hasWebrtcPicture = false;
+      _triedHls = false;
+      _mediaError = null;
+    });
+    await watch?.dispose();
+    hls?.removeListener(_onHlsValue);
+    await hls?.dispose();
+    await _initMedia();
+  }
+
+  /// Backs off to 30s while attempts keep failing. No cap: the screen
+  /// stops trying when the stream ends or the viewer leaves.
+  void _scheduleMediaRetry() {
+    if (_mediaStopped) return;
+    _mediaRetryTimer?.cancel();
+    _mediaAttempts++;
+    final delaySeconds = [2, 4, 8, 16, 30][(_mediaAttempts - 1).clamp(0, 4)];
+    _mediaRetryTimer = Timer(Duration(seconds: delaySeconds), _restartMedia);
   }
 
   /// HLS runs several seconds behind live, which is a real cost during a
   /// two-minute auction — but a viewer who sees nothing cannot bid at all,
-  /// so late beats blank. Entered once: whichever of the handshake failing
-  /// and the grace period expiring comes first.
+  /// so late beats blank. Entered once per attempt: whichever of the
+  /// handshake failing and the grace period expiring comes first. From
+  /// there [_scheduleProbe] keeps trying to get back onto WebRTC.
   Future<void> _fallBackToHls(LiveStreamCredentials credentials) async {
+    final gen = _mediaGen;
     final url = credentials.hlsUrl;
-    if (_triedHls || !mounted) return;
+    if (_triedHls || _mediaStopped) return;
     _triedHls = true;
     _pictureTimeout?.cancel();
+    _mediaStallTimer?.cancel();
     await _watch?.dispose();
     _watch = null;
 
     if (url == null || url.isEmpty) {
-      if (mounted) setState(() => _mediaError = 'تعذّر الاتصال بالبث');
+      if (!_mediaStopped && gen == _mediaGen) {
+        setState(() => _mediaError = 'تعذّر الاتصال بالبث');
+        _scheduleMediaRetry();
+      }
       return;
     }
 
@@ -228,17 +362,133 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
       await controller.play();
     } catch (_) {
       await controller.dispose();
-      if (mounted) setState(() => _mediaError = 'تعذّر تشغيل البث على هذه الشبكة');
+      if (!_mediaStopped && gen == _mediaGen) {
+        // While the seller is away there is no stream to play; the overlay
+        // already says why, and seller_back restarts this.
+        if (!_sellerAway) setState(() => _mediaError = 'تعذّر تشغيل البث على هذه الشبكة');
+        _scheduleMediaRetry();
+      }
       return;
     }
-    if (!mounted) {
+    if (_mediaStopped || gen != _mediaGen) {
       await controller.dispose();
       return;
     }
+    controller.addListener(_onHlsValue);
+    _mediaAttempts = 0;
     setState(() {
       _hlsController = controller;
       _hasWebrtcPicture = false;
+      _mediaError = null;
     });
+    _probeAttempts = 0;
+    _scheduleProbe();
+  }
+
+  /// A playlist whose token expired, or a network that dropped for longer
+  /// than the player's buffer, surfaces here as an error and nowhere else.
+  void _onHlsValue() {
+    final hls = _hlsController;
+    if (hls == null || !hls.value.hasError || _mediaStopped) return;
+    if (_mediaRetryTimer?.isActive ?? false) return;
+    hls.removeListener(_onHlsValue);
+    _scheduleMediaRetry();
+  }
+
+  void _scheduleProbe() {
+    _probeTimer?.cancel();
+    if (_mediaStopped) return;
+    final delaySeconds = [30, 60, 120, 240][_probeAttempts.clamp(0, 3)];
+    _probeTimer = Timer(Duration(seconds: delaySeconds), _probeWebrtc);
+  }
+
+  void _stopProbe() {
+    _probeTimer?.cancel();
+    _probeTimer = null;
+    _probe?.dispose();
+    _probe = null;
+  }
+
+  /// Opens a WebRTC connection next to the HLS player; the player keeps
+  /// going until this one has an actual picture, so a probe that fails
+  /// costs the viewer nothing they can see.
+  Future<void> _probeWebrtc() async {
+    final gen = _mediaGen;
+    if (_mediaStopped || _hlsController == null || _sellerAway) {
+      if (!_mediaStopped && _hlsController != null) _scheduleProbe();
+      return;
+    }
+    _probeAttempts++;
+    final LiveStreamCredentials credentials;
+    try {
+      credentials = await _freshCredentials();
+    } catch (_) {
+      if (!_mediaStopped && gen == _mediaGen) _scheduleProbe();
+      return;
+    }
+    if (_mediaStopped || gen != _mediaGen) return;
+
+    // The track can arrive before watch() returns (it lands with the
+    // answer), so the stream is only noted here and adopted below, once
+    // the connection object exists to adopt.
+    final arrived = Completer<MediaStream>();
+    LiveWatchConnection? probe;
+    try {
+      probe = await LiveWatchConnection.watch(
+        credentials,
+        onStream: (stream) {
+          if (!arrived.isCompleted) arrived.complete(stream);
+        },
+        // Silent until adopted; after that a drop is handled like any
+        // other WebRTC connection's.
+        onState: (state) {
+          if (probe != null && identical(_watch, probe)) {
+            _onWatchState(state, gen, credentials);
+          }
+        },
+      );
+    } catch (_) {
+      if (!_mediaStopped && gen == _mediaGen) _scheduleProbe();
+      return;
+    }
+    if (_mediaStopped || gen != _mediaGen) {
+      await probe.dispose();
+      return;
+    }
+    _probe = probe;
+    final stream = await arrived.future
+        .then<MediaStream?>((s) => s)
+        .timeout(_webrtcPictureGrace, onTimeout: () => null);
+    // A restart in the meantime has already disposed of it via _stopProbe.
+    if (_mediaStopped || gen != _mediaGen || !identical(_probe, probe)) {
+      await probe.dispose();
+      return;
+    }
+    if (stream == null || _hlsController == null) {
+      _probe = null;
+      await probe.dispose();
+      if (_hlsController != null) _scheduleProbe();
+      return;
+    }
+    _adoptProbe(stream);
+  }
+
+  /// The probe has a picture: it becomes the connection, and HLS goes.
+  void _adoptProbe(MediaStream stream) {
+    final hls = _hlsController;
+    _probeTimer?.cancel();
+    _watch = _probe;
+    _probe = null;
+    _probeAttempts = 0;
+    _mediaAttempts = 0;
+    setState(() {
+      _remoteRenderer.srcObject = stream;
+      _hasWebrtcPicture = true;
+      _hlsController = null;
+      _triedHls = false;
+    });
+    hls?.removeListener(_onHlsValue);
+    hls?.dispose();
   }
 
   String _mediaErrorText(Object error) => error is LiveMediaException
@@ -304,7 +554,11 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
     _reconnectAttempts++;
     final delaySeconds = [2, 4, 8, 16, 30][
         (_reconnectAttempts - 1).clamp(0, 4)];
-    _reconnectTimer = Timer(Duration(seconds: delaySeconds), () {
+    _reconnectTimer = Timer(Duration(seconds: delaySeconds), () async {
+      if (!mounted || _streamEnded) return;
+      // الرمز يُجدَّد قبل العودة: برمز منتهٍ يقبل الخادم القناة كزائر،
+      // فيتجاوز المحظور حظره ويختفي اسم المشاهد من قائمة المشاهدين.
+      await ApiClient.instance.freshAccessToken();
       if (mounted && !_streamEnded) _connectWebSocket();
     });
   }
@@ -371,6 +625,7 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
                   minimumNextBid: double.tryParse(payload['minimum_next_bid'].toString()),
                   totalBids: payload['total_bids'] as int?,
                 ));
+            setState(() => _bidPulse++);
           }
           break;
         case 'auction_ended':
@@ -382,10 +637,46 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
           setState(() => _comments.add(LiveComment.fromJson(payload)));
           break;
         case 'comment_deleted':
-          setState(() => _comments.removeWhere((c) => c.id == payload['comment_id']));
+          setState(() {
+            _comments.removeWhere((c) => c.id == payload['comment_id']);
+            if (_pinned?.id == payload['comment_id']) _pinned = null;
+          });
+          break;
+        case 'comment_pinned':
+          setState(() => _pinned = LiveComment.fromJson(payload));
+          break;
+        case 'comment_unpinned':
+          setState(() => _pinned = null);
+          break;
+        case 'hearts':
+          // قلوبي رُسمت لحظة النقر؛ هذه قلوب الآخرين.
+          if (payload['user_id'] != _currentUserId) {
+            _heartsKey.currentState?.burst(count: payload['count'] as int? ?? 1);
+          }
+          break;
+        case 'item_reserved':
+          _tickerKey.currentState?.add(LiveActivity.purchase(
+              '${payload['buyer_username'] ?? 'مشترٍ'} حجز ${payload['item_title'] ?? 'قطعة'}'));
+          break;
+        case 'viewer_joined':
+          if (payload['user_id'] != _currentUserId) {
+            _tickerKey.currentState
+                ?.add(LiveActivity.joined('${payload['username'] ?? ''} انضم'));
+          }
           break;
         case 'stream_ended':
           _onStreamEnded();
+          break;
+        case 'seller_away':
+          setState(() => _sellerAway = true);
+          break;
+        case 'seller_back':
+          setState(() => _sellerAway = false);
+          // The seller published again on a new connection. Whatever this
+          // screen was attached to belongs to the old one, so take the
+          // picture again from the start, WebRTC first.
+          _mediaAttempts = 0;
+          _restartMedia();
           break;
         case 'viewer_banned':
           if (payload['user_id'] == _currentUserId) _onBanned();
@@ -752,17 +1043,50 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
     }
   }
 
+  void _tapHeart() {
+    if (_session?.isLive != true || _banned) return;
+    _heartsKey.currentState?.burst(mine: true);
+    _pendingHearts++;
+    _heartsFlushTimer ??= Timer(const Duration(seconds: 2), () {
+      _heartsFlushTimer = null;
+      _flushHearts();
+    });
+  }
+
+  void _flushHearts() {
+    if (_pendingHearts == 0) return;
+    final count = _pendingHearts;
+    _pendingHearts = 0;
+    _service.sendHearts(sessionId: widget.sessionId, count: count);
+  }
+
+  Future<void> _pinComment(LiveComment comment) async {
+    final ok = await _service.pinComment(sessionId: widget.sessionId, commentId: comment.id);
+    if (ok && mounted) setState(() => _pinned = comment);
+  }
+
+  Future<void> _unpinComment() async {
+    final ok = await _service.unpinComment(sessionId: widget.sessionId);
+    if (ok && mounted) setState(() => _pinned = null);
+  }
+
   @override
   void dispose() {
     // يُعاد السكون فور الخروج، وإلا بقيت الشاشة مضاءة في بقية التطبيق.
     WakelockPlus.disable();
     _cooldownTimer?.cancel();
     _auctionTicker?.cancel();
+    _heartsFlushTimer?.cancel();
+    _flushHearts();
     _reconnectTimer?.cancel();
     _closeSocket();
     _pictureTimeout?.cancel();
+    _mediaRetryTimer?.cancel();
+    _mediaStallTimer?.cancel();
+    _stopProbe();
     _watch?.dispose();
     _remoteRenderer.dispose();
+    _hlsController?.removeListener(_onHlsValue);
     _hlsController?.dispose();
     super.dispose();
   }
@@ -792,10 +1116,44 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
         body: Stack(
           children: [
             Positioned.fill(
-              child: RepaintBoundary(
-                key: _videoBoundaryKey,
-                child: _buildRemoteVideo(),
+              child: GestureDetector(
+                // نقرتان على الصورة = قلب، كما في تيك توك.
+                onDoubleTap: _tapHeart,
+                child: RepaintBoundary(
+                  key: _videoBoundaryKey,
+                  child: _buildRemoteVideo(),
+                ),
               ),
+            ),
+            if (_sellerAway)
+              // فوق الصورة المتجمّدة: المشاهد يعرف لماذا توقّفت، ولا يظنّها
+              // عطلاً في هاتفه.
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Container(
+                    color: Colors.black54,
+                    alignment: Alignment.center,
+                    child: const Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.wifi_off_rounded, color: Colors.white, size: 40),
+                        SizedBox(height: 12),
+                        Text('انقطع بث التاجر — ننتظر عودته',
+                            style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            Positioned(
+              left: 0,
+              bottom: 120,
+              width: 120,
+              height: 320,
+              child: FloatingHearts(key: _heartsKey),
             ),
             SafeArea(
               child: Column(
@@ -806,14 +1164,31 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
                   else if (_nowShowing != null)
                     _buildNowShowingCard(),
                   const Spacer(),
-                  LiveCommentsPanel(
-                    comments: _comments,
-                    currentUserId: _currentUserId,
-                    isModerator: session.isModerator,
-                    onSend: _sendComment,
-                    onShare: _session == null ? null : _shareLive,
-                    onDelete: _deleteComment,
-                    onBan: _banCommentAuthor,
+                  LiveActivityTicker(key: _tickerKey),
+                  const SizedBox(height: 4),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: LiveCommentsPanel(
+                          comments: _comments,
+                          currentUserId: _currentUserId,
+                          isModerator: session.isModerator,
+                          onSend: _sendComment,
+                          onShare: _session == null ? null : _shareLive,
+                          onDelete: _deleteComment,
+                          onBan: _banCommentAuthor,
+                          pinned: _pinned,
+                          onPin: _pinComment,
+                          onUnpin: _unpinComment,
+                          quickReplies: _quickReplies,
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 58, left: 6),
+                        child: _buildHeartButton(),
+                      ),
+                    ],
                   ),
                   if (session.isModerator) _buildModeratorControls(),
                   const SizedBox(height: 8),
@@ -964,7 +1339,8 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
           item.isSoldOut
               ? const Chip(label: Text('نفدت الكمية'), backgroundColor: AppColors.error)
               : ElevatedButton.icon(
-                  onPressed: (_isCapturing || !videoReady || _reserveCooldownSeconds > 0)
+                  onPressed: (_isCapturing || !videoReady || _sellerAway ||
+                          _reserveCooldownSeconds > 0)
                       ? null
                       : _openReserveSheet,
                   icon: _isCapturing
@@ -974,9 +1350,11 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
                           child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                         )
                       : const Icon(Icons.bookmark_add),
-                  label: Text(_reserveCooldownSeconds > 0
-                      ? 'انتظر $_reserveCooldownSecondsث'
-                      : (videoReady ? 'احجز الآن' : 'بانتظار البث')),
+                  label: Text(_sellerAway
+                      ? 'انقطع بث التاجر'
+                      : _reserveCooldownSeconds > 0
+                          ? 'انتظر $_reserveCooldownSecondsث'
+                          : (videoReady ? 'احجز الآن' : 'بانتظار البث')),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: (videoReady && _reserveCooldownSeconds == 0)
                         ? AppColors.error
@@ -987,6 +1365,21 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
       ),
     );
   }
+  Widget _buildHeartButton() {
+    return Material(
+      color: Colors.black.withValues(alpha: 0.35),
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: _tapHeart,
+        child: const Padding(
+          padding: EdgeInsets.all(10),
+          child: Icon(Icons.favorite, color: Color(0xFFFF3B6B), size: 28),
+        ),
+      ),
+    );
+  }
+
   Widget _buildAuctionCard() {
     final auction = _liveAuction!;
     final remaining = auction.timeRemaining;
@@ -1019,8 +1412,28 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
             ],
           ),
           const SizedBox(height: 6),
-          Text('السعر الحالي: ${formatIqd(auction.currentPrice)}  •  ${auction.totalBids} مزايدة',
-              style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          Row(
+            children: [
+              TweenAnimationBuilder<double>(
+                key: ValueKey(_bidPulse),
+                tween: Tween(begin: _bidPulse == 0 ? 1.0 : 1.35, end: 1.0),
+                duration: const Duration(milliseconds: 500),
+                curve: Curves.easeOutBack,
+                builder: (context, scale, child) => Transform.scale(
+                  scale: scale,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(formatIqd(auction.currentPrice),
+                      style: TextStyle(
+                          color: scale > 1.05 ? AppColors.gold : Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 20)),
+                ),
+              ),
+              const Spacer(),
+              Text('${auction.totalBids} مزايدة',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            ],
+          ),
           Text('عربون المشاركة: ${formatIqd(auction.bidDeposit)}',
               style: const TextStyle(color: Colors.white70, fontSize: 12)),
           const SizedBox(height: 8),

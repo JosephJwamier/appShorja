@@ -393,6 +393,7 @@ class StoreService {
     String description = '',
     bool isActive = true,
     DateTime? expiresAt,
+    int? maxUses,
   }) async {
     final response = await _client.post(
       '/stores/$storeId/coupons/',
@@ -403,6 +404,7 @@ class StoreService {
         'description': description,
         'is_active': isActive,
         'expires_at': expiresAt?.toIso8601String(),
+        'max_uses': maxUses,
       },
     );
     return _parseCouponResponse(response, fallback: 'تمّ إنشاء الكوبون');
@@ -419,8 +421,11 @@ class StoreService {
     bool? isActive,
     DateTime? expiresAt,
     bool clearExpiresAt = false,
+    int? maxUses,
+    bool sendMaxUses = false,
   }) async {
     final fields = <String, dynamic>{
+      if (sendMaxUses) 'max_uses': maxUses,
       'code': ?code,
       'amount': ?amount,
       'min_order_amount': ?minOrderAmount,

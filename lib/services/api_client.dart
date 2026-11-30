@@ -57,6 +57,44 @@ class ApiClient {
   void adoptTokens(String access, String refresh) =>
       _onTokensRefreshed?.call(access, refresh);
 
+  /// رمز دخول صالح الآن، يُجدَّد أولاً إن بقي على انتهائه أقل من دقيقة.
+  ///
+  /// للاتصالات المباشرة (المحادثة): الطلب العادي يُجدِّد رمزه حين يُرفض،
+  /// أمّا الاتصال فيُفتح برمز ويحمله، فإن انقطع بعد نصف ساعة أُعيد برمز
+  /// منتهٍ فرفضه الخادم بلا نهاية. null إن لم يكن هناك دخول، أو تعذّر
+  /// التجديد (فيُحاول المتصل لاحقاً).
+  Future<String?> freshAccessToken() async {
+    final token = _getAccessToken?.call();
+    if (token == null || token.isEmpty) return null;
+    if (!_expiresWithin(token, const Duration(minutes: 1))) return token;
+    try {
+      if (!await _refresh()) {
+        await _onSessionExpired?.call();
+        return null;
+      }
+    } on NoConnectionException {
+      return null;
+    }
+    return _getAccessToken?.call();
+  }
+
+  /// يقرأ وقت الانتهاء (exp) من الرمز نفسه دون التحقّق من توقيعه —
+  /// الخادم وحده يتحقّق؛ هنا نعرف فقط متى نجدّد.
+  static bool _expiresWithin(String jwt, Duration margin) {
+    try {
+      final parts = jwt.split('.');
+      if (parts.length != 3) return true;
+      final payload = jsonDecode(
+          utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))));
+      final exp = (payload as Map<String, dynamic>)['exp'] as int?;
+      if (exp == null) return true;
+      final expiresAt = DateTime.fromMillisecondsSinceEpoch(exp * 1000);
+      return DateTime.now().add(margin).isAfter(expiresAt);
+    } catch (_) {
+      return true;
+    }
+  }
+
   Future<http.Response> get(String path, {bool auth = true}) =>
       _send('GET', path, auth: auth);
 

@@ -1,7 +1,10 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 import '../../models/reel.dart';
+import '../../services/reel_video_cache.dart';
 import '../app_network_image.dart';
 
 const _mutePrefKey = 'reels_muted';
@@ -62,6 +65,13 @@ class ReelVideoPager extends StatefulWidget {
 
   final ReelOverlayBuilder overlayBuilder;
 
+  /// نقرتان على الفيديو: قلب ينبض مكان النقر والمضيف يُعجب بالريل (لا
+  /// يلغي إعجاباً قائماً أبداً، كتيك توك). null = لا قلب.
+  final ValueChanged<int>? onDoubleTap;
+
+  /// ضغطة مطوّلة: قائمة المضيف («غير مهتم»، «إبلاغ»...).
+  final ValueChanged<int>? onLongPress;
+
   const ReelVideoPager({
     super.key,
     required this.reels,
@@ -70,6 +80,8 @@ class ReelVideoPager extends StatefulWidget {
     this.isActive = true,
     this.onPageChanged,
     this.onCompleted,
+    this.onDoubleTap,
+    this.onLongPress,
   });
 
   @override
@@ -84,6 +96,14 @@ class _ReelVideoPagerState extends State<ReelVideoPager>
 
   late int _currentIndex = widget.initialIndex;
   bool _isMuted = true;
+
+  /// مشغّلات قيد الإنشاء: يمنع إنشاء اثنين للصفحة نفسها حين يُستدعى
+  /// المزامنة مرّتين قبل أن ينتهي التحميل.
+  final Set<int> _initializing = {};
+
+  /// القلوب النابضة مكان النقرتين على الصفحة الحالية.
+  final List<(int, Offset)> _bursts = [];
+  int _burstSeq = 0;
 
   @override
   void initState() {
@@ -158,13 +178,33 @@ class _ReelVideoPagerState extends State<ReelVideoPager>
     controller?.dispose();
   }
 
+  /// من ذاكرة الهاتف إن كان الفيديو فيها؛ وإلّا فالصفحة الحالية تُبثّ من
+  /// الشبكة فوراً (لا ينتظر المشاهد تنزيل الملف كاملاً)، أمّا الصفحة
+  /// التالية فتُنزَّل إلى الذاكرة أولاً ثم تُشغَّل منها — فيُنزَّل الريل
+  /// مرّة واحدة ويُعاد منها كلما رجع إليه المشاهد.
   Future<void> _initController(int index) async {
-    if (_controllers.containsKey(index)) return;
+    if (_controllers.containsKey(index) || _initializing.contains(index)) return;
     if (index < 0 || index >= widget.reels.length) return;
     final reel = widget.reels[index];
     if (reel.videoUrl.isEmpty) return;
 
-    final controller = VideoPlayerController.networkUrl(Uri.parse(reel.videoUrl));
+    _initializing.add(index);
+    var file = await ReelVideoCache.cached(reel.videoUrl);
+    if (file == null && index != _currentIndex) {
+      file = await ReelVideoCache.fetch(reel.videoUrl);
+    }
+    _initializing.remove(index);
+    if (!mounted || _controllers.containsKey(index)) return;
+    // خرج من النافذة أثناء التنزيل، أو تغيّر الريل في هذا الفهرس.
+    if ((index - _currentIndex).abs() > 1 ||
+        index >= widget.reels.length ||
+        widget.reels[index].id != reel.id) {
+      return;
+    }
+
+    final controller = file != null
+        ? VideoPlayerController.file(file)
+        : VideoPlayerController.networkUrl(Uri.parse(reel.videoUrl));
     _controllers[index] = controller;
     try {
       await controller.initialize();
@@ -220,9 +260,16 @@ class _ReelVideoPagerState extends State<ReelVideoPager>
       _disposeControllerAt(k);
     }
 
-    // الحالي أولاً، ثم التالي للتحميل المسبق.
+    // الحالي أولاً، ثم التالي، ثم السابق (للرجوع بلا انتظار). والذي بعد
+    // التالي يُنزَّل إلى الذاكرة فقط: مشغّل رابع يستهلك مفكّك فيديو
+    // تنفد منه الهواتف الرخيصة.
     _initController(_currentIndex);
     _initController(_currentIndex + 1);
+    _initController(_currentIndex - 1);
+    final afterNext = _currentIndex + 2;
+    if (afterNext < widget.reels.length) {
+      ReelVideoCache.prefetch(widget.reels[afterNext].videoUrl);
+    }
   }
 
   void _applyPlaybackState() {
@@ -237,7 +284,10 @@ class _ReelVideoPagerState extends State<ReelVideoPager>
   }
 
   void _onPageChanged(int index) {
-    setState(() => _currentIndex = index);
+    setState(() {
+      _currentIndex = index;
+      _bursts.clear();
+    });
     _syncControllerWindow();
     _applyPlaybackState();
     widget.onPageChanged?.call(index);
@@ -264,6 +314,13 @@ class _ReelVideoPagerState extends State<ReelVideoPager>
     });
   }
 
+  void _onDoubleTap(int index, Offset at) {
+    if (widget.onDoubleTap == null) return;
+    final id = _burstSeq++;
+    setState(() => _bursts.add((id, at)));
+    widget.onDoubleTap!(index);
+  }
+
   // ---- العرض -------------------------------------------------------------
 
   @override
@@ -275,10 +332,38 @@ class _ReelVideoPagerState extends State<ReelVideoPager>
       onPageChanged: _onPageChanged,
       itemBuilder: (context, index) {
         final reel = widget.reels[index];
+        final controller = _controllers[index];
         return Stack(
           fit: StackFit.expand,
           children: [
             Positioned.fill(child: _buildVideoArea(reel, index)),
+            if (controller != null)
+              // أوقفه المشاهد: علامة تشغيل في الوسط، فلا يظنّه معلّقاً.
+              IgnorePointer(
+                child: ValueListenableBuilder<VideoPlayerValue>(
+                  valueListenable: controller,
+                  builder: (context, value, _) => AnimatedOpacity(
+                    opacity: value.isInitialized && !value.isPlaying &&
+                            index == _currentIndex && widget.isActive
+                        ? 1
+                        : 0,
+                    duration: const Duration(milliseconds: 150),
+                    child: Center(
+                      child: Icon(Icons.play_arrow_rounded,
+                          size: 84, color: Colors.white.withValues(alpha: 0.85)),
+                    ),
+                  ),
+                ),
+              ),
+            if (index == _currentIndex)
+              for (final b in _bursts)
+                _HeartBurst(
+                  key: ValueKey(b.$1),
+                  at: b.$2,
+                  onDone: () {
+                    if (mounted) setState(() => _bursts.removeWhere((x) => x.$1 == b.$1));
+                  },
+                ),
             SafeArea(
               child: widget.overlayBuilder(
                 context,
@@ -290,6 +375,29 @@ class _ReelVideoPagerState extends State<ReelVideoPager>
                 ),
               ),
             ),
+            if (controller != null)
+              // كم بقي، ويُسحب للتقديم والإرجاع. أسفل كل شيء، رفيع لا يغطّي.
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: SizedBox(
+                  height: 14,
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: VideoProgressIndicator(
+                      controller,
+                      allowScrubbing: true,
+                      padding: const EdgeInsets.only(top: 10),
+                      colors: VideoProgressColors(
+                        playedColor: Colors.white,
+                        bufferedColor: Colors.white.withValues(alpha: 0.35),
+                        backgroundColor: Colors.white.withValues(alpha: 0.15),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
           ],
         );
       },
@@ -321,8 +429,16 @@ class _ReelVideoPagerState extends State<ReelVideoPager>
   Widget _buildVideoArea(Reel reel, int index) {
     final controller = _controllers[index];
     if (controller != null && controller.value.isInitialized) {
+      Offset? doubleTapAt;
       return GestureDetector(
         onTap: () => _togglePlayPause(index),
+        onDoubleTapDown: widget.onDoubleTap == null
+            ? null
+            : (d) => doubleTapAt = d.localPosition,
+        onDoubleTap: widget.onDoubleTap == null
+            ? null
+            : () => _onDoubleTap(index, doubleTapAt ?? Offset.zero),
+        onLongPress: widget.onLongPress == null ? null : () => widget.onLongPress!(index),
         // opaque: في وضع contain يصبح ما حول الفيديو شريطين أسودين، ونريد
         // النقر عليهما أن يوقف/يشغّل أيضاً كما داخل الكادر.
         behavior: HitTestBehavior.opaque,
@@ -359,6 +475,66 @@ class _ReelVideoPagerState extends State<ReelVideoPager>
             : Container(color: Colors.black),
         const Center(child: CircularProgressIndicator(color: Colors.white)),
       ],
+    );
+  }
+}
+
+/// قلب كبير ينبض مكان النقرتين ثم يطير ويتلاشى.
+class _HeartBurst extends StatefulWidget {
+  final Offset at;
+  final VoidCallback onDone;
+
+  const _HeartBurst({super.key, required this.at, required this.onDone});
+
+  @override
+  State<_HeartBurst> createState() => _HeartBurstState();
+}
+
+class _HeartBurstState extends State<_HeartBurst> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..forward().whenComplete(widget.onDone);
+
+  // ميلٌ عشوائي خفيف كتيك توك: قلبان متتاليان لا يتطابقان.
+  late final double _tilt = (Random().nextDouble() - 0.5) * 0.6;
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const size = 96.0;
+    return Positioned(
+      left: widget.at.dx - size / 2,
+      top: widget.at.dy - size / 2,
+      child: IgnorePointer(
+        child: AnimatedBuilder(
+          animation: _c,
+          builder: (context, child) {
+            final t = _c.value;
+            final scale = t < 0.25
+                ? Curves.easeOutBack.transform(t / 0.25) * 1.15
+                : 1.15 - (t - 0.25) * 0.2;
+            final opacity = t < 0.6 ? 1.0 : (1 - (t - 0.6) / 0.4);
+            return Transform.translate(
+              offset: Offset(0, -60 * Curves.easeIn.transform(max(0, t - 0.4) / 0.6)),
+              child: Transform.rotate(
+                angle: _tilt,
+                child: Opacity(
+                  opacity: opacity.clamp(0.0, 1.0),
+                  child: Transform.scale(scale: scale, child: child),
+                ),
+              ),
+            );
+          },
+          child: const Icon(Icons.favorite, color: Color(0xFFFF3B6B), size: size,
+              shadows: [Shadow(blurRadius: 12, color: Colors.black38)]),
+        ),
+      ),
     );
   }
 }

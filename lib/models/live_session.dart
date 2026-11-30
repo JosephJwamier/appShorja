@@ -1,3 +1,5 @@
+import 'live_comment.dart';
+
 /// Lightweight ref to the store hosting a live session — mirrors the
 /// backend's PublicUserStoreSerializer shape (NOT the full Store model,
 /// which expects a nested `user` object this endpoint doesn't send).
@@ -177,6 +179,12 @@ class LiveSession {
   final LiveAuction? currentLiveAuction;
   final bool isModerator;
 
+  /// انقطع بث التاجر ولم يعد بعد (الخادم يُنهي البث إن طال الغياب).
+  final bool sellerAway;
+
+  /// التعليق الذي ثبّته التاجر أعلى التعليقات، إن وُجد.
+  final LiveComment? pinnedComment;
+
   LiveSession({
     required this.id,
     required this.store,
@@ -196,6 +204,8 @@ class LiveSession {
     this.currentNowShowing,
     this.currentLiveAuction,
     this.isModerator = false,
+    this.sellerAway = false,
+    this.pinnedComment,
   });
 
   bool get isLive => status == 'live';
@@ -230,6 +240,8 @@ class LiveSession {
       currentLiveAuction:
           clearLiveAuction ? null : (currentLiveAuction ?? this.currentLiveAuction),
       isModerator: isModerator,
+      sellerAway: sellerAway,
+      pinnedComment: pinnedComment,
     );
   }
 
@@ -269,6 +281,10 @@ class LiveSession {
           ? LiveAuction.fromJson(liveAuctionJson)
           : null,
       isModerator: json['is_moderator'] as bool? ?? false,
+      sellerAway: json['seller_away'] as bool? ?? false,
+      pinnedComment: json['pinned_comment'] is Map<String, dynamic>
+          ? LiveComment.fromJson(json['pinned_comment'] as Map<String, dynamic>)
+          : null,
     );
   }
 }

@@ -252,9 +252,9 @@ class ItemService {
 
     request.headers['Authorization'] = 'Bearer $accessToken';
     request.fields['price'] = price.toString();
-    if (originalPrice != null) {
-      request.fields['original_price'] = originalPrice.toString();
-    }
+    // يُرسل دائماً: فارغاً حين لا خصم، فيمحو الخادم السعر قبل الخصم القديم.
+    // إغفاله كان يُبقي خصماً أزاله البائع، أو يرفض رفع السعر فوقه.
+    request.fields['original_price'] = originalPrice?.toString() ?? '';
 
     final streamedResponse = await ApiClient.instance.sendMultipart(request);
     final response = await http.Response.fromStream(streamedResponse);

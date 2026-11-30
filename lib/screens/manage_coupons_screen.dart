@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../models/store_coupon.dart';
 import '../providers/auth_provider.dart';
@@ -269,6 +270,16 @@ class _ManageCouponsScreenState extends State<ManageCouponsScreen> {
             style: const TextStyle(
                 fontSize: 12, color: AppColors.onSurfaceVariant),
           ),
+          if (c.maxUses != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              'جُمع ${c.maxUses! - (c.remaining ?? 0)} من ${c.maxUses}'
+              '${c.platformFunded ? ' — مكافأة من الشورجة' : ''}',
+              textAlign: TextAlign.right,
+              style: const TextStyle(
+                  fontSize: 12, color: AppColors.onSurfaceVariant),
+            ),
+          ],
           if (c.expiresAt != null) ...[
             const SizedBox(height: 4),
             Text(
@@ -280,6 +291,13 @@ class _ManageCouponsScreenState extends State<ManageCouponsScreen> {
           ],
           Divider(
               height: 24, color: AppColors.outlineVariant.withValues(alpha: 0.4)),
+          if (c.platformFunded)
+            const Text(
+              'كوبون مكافأة من الشورجة — تعدّله الإدارة فقط',
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant),
+            )
+          else
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
@@ -317,6 +335,7 @@ class _CouponFormSheetState extends State<_CouponFormSheet> {
   late final TextEditingController _codeController;
   late final TextEditingController _amountController;
   late final TextEditingController _minOrderController;
+  late final TextEditingController _maxUsesController;
   late final TextEditingController _descriptionController;
   bool _isActive = true;
   DateTime? _expiresAt;
@@ -334,6 +353,8 @@ class _CouponFormSheetState extends State<_CouponFormSheet> {
         TextEditingController(text: amountText(c?.amount));
     _minOrderController = TextEditingController(
         text: amountText(c?.minOrderAmount ?? 0));
+    _maxUsesController =
+        TextEditingController(text: c?.maxUses?.toString() ?? '');
     _descriptionController = TextEditingController(text: c?.description ?? '');
     _isActive = c?.isActive ?? true;
     _expiresAt = c?.expiresAt;
@@ -344,6 +365,7 @@ class _CouponFormSheetState extends State<_CouponFormSheet> {
     _codeController.dispose();
     _amountController.dispose();
     _minOrderController.dispose();
+    _maxUsesController.dispose();
     _descriptionController.dispose();
     super.dispose();
   }
@@ -373,6 +395,9 @@ class _CouponFormSheetState extends State<_CouponFormSheet> {
 
     final amount = parseAmount(_amountController.text) ?? 0;
     final minOrder = parseAmount(_minOrderController.text) ?? 0;
+    // فارغ = بلا حدّ.
+    final maxUses = int.tryParse(_maxUsesController.text.trim());
+    final platformCoupon = widget.coupon?.platformFunded ?? false;
     final service = StoreService();
 
     final result = _isEditing
@@ -387,6 +412,8 @@ class _CouponFormSheetState extends State<_CouponFormSheet> {
             isActive: _isActive,
             expiresAt: _expiresAt,
             clearExpiresAt: _expiresAt == null,
+            maxUses: maxUses,
+            sendMaxUses: !platformCoupon,
           )
         : await service.createCoupon(
             accessToken: token,
@@ -397,6 +424,7 @@ class _CouponFormSheetState extends State<_CouponFormSheet> {
             description: _descriptionController.text.trim(),
             isActive: _isActive,
             expiresAt: _expiresAt,
+            maxUses: maxUses,
           );
 
     if (!mounted) return;
@@ -485,6 +513,26 @@ class _CouponFormSheetState extends State<_CouponFormSheet> {
                   if (v == null || v.trim().isEmpty) return null;
                   final n = parseAmount(v);
                   if (n == null || n < 0) return 'قيمة غير صالحة';
+                  return null;
+                },
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _maxUsesController,
+                // كوبون المنصة: عدده تحدّده المنصة.
+                enabled: !(widget.coupon?.platformFunded ?? false),
+                textAlign: TextAlign.right,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: const InputDecoration(
+                  labelText: 'عدد الكوبونات (اختياري)',
+                  helperText: 'كم زبوناً يستطيع جمعه — اتركه فارغاً بلا حدّ',
+                  border: OutlineInputBorder(),
+                ),
+                validator: (v) {
+                  if (v == null || v.trim().isEmpty) return null;
+                  final n = int.tryParse(v.trim());
+                  if (n == null || n < 1) return 'أدخل عدداً من 1 فأكثر';
                   return null;
                 },
               ),

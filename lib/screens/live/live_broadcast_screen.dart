@@ -1,3 +1,4 @@
+import 'live_summary_screen.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -11,12 +12,15 @@ import '../../config/deep_link_config.dart';
 import '../../models/live_comment.dart';
 import '../../models/live_session.dart';
 import '../../providers/auth_provider.dart';
+import '../../services/api_client.dart';
 import '../../services/auction_service.dart';
 import '../../services/live_media_client.dart';
 import '../../services/live_session_service.dart';
 import '../../utils/share_helper.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/formatters.dart';
+import '../../widgets/live/floating_hearts.dart';
+import '../../widgets/live/live_activity_ticker.dart';
 import '../../widgets/live/live_comments_panel.dart';
 import '../../widgets/live/live_product_control_sheets.dart';
 import '../../widgets/live/live_viewers_sheet.dart';
@@ -46,12 +50,27 @@ class _LiveBroadcastScreenState extends State<LiveBroadcastScreen> {
   final _localRenderer = RTCVideoRenderer();
   String? _mediaError;
 
+  /// The picture stopped reaching the server and the screen is publishing
+  /// again on its own. The camera preview stays on; a banner says so.
+  bool _mediaDown = false;
+  bool _mediaReconnecting = false;
+  int _mediaAttempts = 0;
+  Timer? _mediaRetryTimer;
+
+  /// `disconnected` is often a blip ICE recovers from by itself (a lift, a
+  /// handover between towers), so it gets this long before it counts.
+  Timer? _mediaStallTimer;
+
   WebSocketChannel? _channel;
   StreamSubscription? _subscription;
   Timer? _reconnectTimer;
   int _reconnectAttempts = 0;
 
   final List<LiveComment> _comments = [];
+  LiveComment? _pinned;
+  // التاجر يرى قلوب جمهوره ومن حجز ومن انضم، كما يراها المشاهدون.
+  final _heartsKey = GlobalKey<FloatingHeartsState>();
+  final _tickerKey = GlobalKey<LiveActivityTickerState>();
   bool _isEnding = false;
 
   LiveAuction? _liveAuction;
@@ -80,6 +99,7 @@ class _LiveBroadcastScreenState extends State<LiveBroadcastScreen> {
       if (!mounted) return;
       setState(() {
         _session = session;
+        _pinned = session.pinnedComment;
         _nowShowing = session.currentNowShowing;
         _liveAuction = session.currentLiveAuction;
       });
@@ -129,13 +149,99 @@ class _LiveBroadcastScreenState extends State<LiveBroadcastScreen> {
     }
   }
 
-  /// The connection is established once and then left alone, so the only
-  /// state worth surfacing is losing it — the seller needs to know the
-  /// picture stopped reaching anyone, since nothing on their own screen
-  /// would otherwise change.
+  /// Losing the connection used to end the broadcast in all but name: the
+  /// seller was told to end and start again, and every viewer left with it.
+  /// Now the screen publishes again by itself, with fresh credentials each
+  /// time. The server keeps the session live for
+  /// LIVE_PUBLISHER_GRACE_MINUTES meanwhile, and viewers get `seller_back`
+  /// the moment the new publish lands.
   void _onMediaState(LiveMediaState state) {
-    if (!mounted || state != LiveMediaState.failed) return;
-    setState(() => _mediaError = 'انقطع الاتصال بخادم البث — أنهِ البث وابدأ من جديد');
+    if (!mounted || _isEnding) return;
+    switch (state) {
+      case LiveMediaState.live:
+        _mediaStallTimer?.cancel();
+        _mediaRetryTimer?.cancel();
+        _mediaAttempts = 0;
+        if (_mediaDown) setState(() => _mediaDown = false);
+        break;
+      case LiveMediaState.reconnecting:
+        _mediaStallTimer?.cancel();
+        _mediaStallTimer = Timer(_mediaStallGrace, _reconnectMedia);
+        break;
+      case LiveMediaState.failed:
+        _mediaStallTimer?.cancel();
+        _reconnectMedia();
+        break;
+      case LiveMediaState.connecting:
+        break;
+    }
+  }
+
+  static const _mediaStallGrace = Duration(seconds: 5);
+
+  /// One attempt, then a retry backing off to 30s while it keeps failing.
+  /// No cap: the server ends an abandoned session on its own, and each
+  /// attempt first asks whether that has happened.
+  Future<void> _reconnectMedia() async {
+    if (!mounted || _isEnding || _mediaReconnecting) return;
+    final broadcast = _broadcast;
+    if (broadcast == null) return;
+    _mediaRetryTimer?.cancel();
+    _mediaReconnecting = true;
+    if (!_mediaDown) setState(() => _mediaDown = true);
+    try {
+      // Before republishing: past the grace period the server has ended
+      // the session, and the publish hook would refuse it anyway.
+      final session = await _service.fetchLiveSessionDetail(
+        accessToken: _accessToken,
+        sessionId: widget.sessionId,
+      );
+      if (!mounted || _isEnding) return;
+      if (session.status != 'live' && session.status != 'scheduled') {
+        _onSessionEndedElsewhere();
+        return;
+      }
+      await ApiClient.instance.freshAccessToken();
+      if (!mounted) return;
+      final credentials = await _service.fetchStreamCredentials(
+        accessToken: _accessToken,
+        sessionId: widget.sessionId,
+        role: 'publisher',
+      );
+      if (!mounted || _isEnding) return;
+      final fresh = await broadcast.reconnect(credentials, onState: _onMediaState);
+      if (!mounted) {
+        await fresh.dispose();
+        return;
+      }
+      setState(() {
+        _broadcast = fresh;
+        _localRenderer.srcObject = fresh.localStream;
+      });
+      // `_mediaDown` clears when the new connection reports `live`.
+    } catch (_) {
+      if (!mounted || _isEnding) return;
+      _mediaAttempts++;
+      final delaySeconds =
+          [2, 4, 8, 16, 30][(_mediaAttempts - 1).clamp(0, 4)];
+      _mediaRetryTimer =
+          Timer(Duration(seconds: delaySeconds), _reconnectMedia);
+    } finally {
+      _mediaReconnecting = false;
+    }
+  }
+
+  /// The server ended the broadcast while the seller was cut off: the same
+  /// place the end button leads.
+  void _onSessionEndedElsewhere() {
+    _mediaRetryTimer?.cancel();
+    _mediaStallTimer?.cancel();
+    if (!mounted) return;
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+          builder: (_) => LiveSummaryScreen(sessionId: widget.sessionId)),
+    );
   }
 
   String _mediaErrorText(Object error) => error is LiveMediaException
@@ -188,7 +294,11 @@ class _LiveBroadcastScreenState extends State<LiveBroadcastScreen> {
     _reconnectAttempts++;
     final delaySeconds = [2, 4, 8, 16, 30][
         (_reconnectAttempts - 1).clamp(0, 4)];
-    _reconnectTimer = Timer(Duration(seconds: delaySeconds), () {
+    _reconnectTimer = Timer(Duration(seconds: delaySeconds), () async {
+      if (!mounted) return;
+      // الرمز يُجدَّد قبل العودة: برمز منتهٍ يقبل الخادم القناة كزائر،
+      // فيتجاوز المحظور حظره ويختفي اسم المشاهد من قائمة المشاهدين.
+      await ApiClient.instance.freshAccessToken();
       if (mounted) _connectWebSocket();
     });
   }
@@ -215,10 +325,21 @@ class _LiveBroadcastScreenState extends State<LiveBroadcastScreen> {
           }
           break;
         case 'item_reserved':
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('🙋 ${payload['buyer_username']} حجز المنتج المعروض'),
-            backgroundColor: AppColors.success,
-          ));
+          _tickerKey.currentState?.add(LiveActivity.purchase(
+              '${payload['buyer_username'] ?? 'مشترٍ'} حجز ${payload['item_title'] ?? 'المنتج المعروض'}'));
+          break;
+        case 'viewer_joined':
+          _tickerKey.currentState
+              ?.add(LiveActivity.joined('${payload['username'] ?? ''} انضم'));
+          break;
+        case 'hearts':
+          _heartsKey.currentState?.burst(count: payload['count'] as int? ?? 1);
+          break;
+        case 'comment_pinned':
+          setState(() => _pinned = LiveComment.fromJson(payload));
+          break;
+        case 'comment_unpinned':
+          setState(() => _pinned = null);
           break;
         case 'item_sold_out':
           setState(() => _nowShowing = _nowShowing?.copyWith(status: 'sold_out'));
@@ -227,7 +348,10 @@ class _LiveBroadcastScreenState extends State<LiveBroadcastScreen> {
           setState(() => _comments.add(LiveComment.fromJson(payload)));
           break;
         case 'comment_deleted':
-          setState(() => _comments.removeWhere((c) => c.id == payload['comment_id']));
+          setState(() {
+            _comments.removeWhere((c) => c.id == payload['comment_id']);
+            if (_pinned?.id == payload['comment_id']) _pinned = null;
+          });
           break;
         case 'auction_started':
           // The backend demotes any now-showing fixed item the moment an
@@ -472,10 +596,24 @@ class _LiveBroadcastScreenState extends State<LiveBroadcastScreen> {
     if (!mounted) return;
     setState(() => _isEnding = false);
     if (result.success) {
-      Navigator.pop(context);
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+            builder: (_) => LiveSummaryScreen(sessionId: widget.sessionId)),
+      );
     } else {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.message)));
     }
+  }
+
+  Future<void> _pinComment(LiveComment comment) async {
+    final ok = await _service.pinComment(sessionId: widget.sessionId, commentId: comment.id);
+    if (ok && mounted) setState(() => _pinned = comment);
+  }
+
+  Future<void> _unpinComment() async {
+    final ok = await _service.unpinComment(sessionId: widget.sessionId);
+    if (ok && mounted) setState(() => _pinned = null);
   }
 
   @override
@@ -483,6 +621,8 @@ class _LiveBroadcastScreenState extends State<LiveBroadcastScreen> {
     // يُعاد السكون فور الخروج، وإلا بقيت الشاشة مضاءة في بقية التطبيق.
     WakelockPlus.disable();
     _reconnectTimer?.cancel();
+    _mediaRetryTimer?.cancel();
+    _mediaStallTimer?.cancel();
     _auctionTicker?.cancel();
     _closeSocket();
     _broadcast?.dispose();
@@ -521,6 +661,39 @@ class _LiveBroadcastScreenState extends State<LiveBroadcastScreen> {
           body: Stack(
             children: [
               Positioned.fill(child: _buildLocalPreview()),
+              if (_mediaDown && _mediaError == null)
+                // The seller's own preview never stops, so without this
+                // they would keep talking to nobody.
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: Container(
+                      color: Colors.black54,
+                      alignment: Alignment.center,
+                      child: const Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CircularProgressIndicator(color: Colors.white),
+                          SizedBox(height: 12),
+                          Text('انقطع الاتصال — نعيد البث تلقائياً',
+                              style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold)),
+                          SizedBox(height: 4),
+                          Text('المشاهدون ينتظرون، لا تُغلق الشاشة',
+                              style: TextStyle(color: Colors.white70)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              Positioned(
+                left: 0,
+                bottom: 140,
+                width: 120,
+                height: 320,
+                child: FloatingHearts(key: _heartsKey),
+              ),
               SafeArea(
                 child: Column(
                   children: [
@@ -530,6 +703,8 @@ class _LiveBroadcastScreenState extends State<LiveBroadcastScreen> {
                     else if (_nowShowing != null)
                       _buildNowShowingBanner(),
                     const Spacer(),
+                    LiveActivityTicker(key: _tickerKey),
+                    const SizedBox(height: 4),
                     LiveCommentsPanel(
                       comments: _comments,
                       currentUserId: _currentUserId,
@@ -538,6 +713,9 @@ class _LiveBroadcastScreenState extends State<LiveBroadcastScreen> {
                       onDelete: _deleteComment,
                       onBan: _banCommentAuthor,
                       onShare: _session == null ? null : _shareLive,
+                      pinned: _pinned,
+                      onPin: _pinComment,
+                      onUnpin: _unpinComment,
                     ),
                     _buildBottomControls(),
                   ],

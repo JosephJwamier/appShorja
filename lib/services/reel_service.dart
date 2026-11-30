@@ -296,6 +296,37 @@ class ReelService {
     return Reel.fromJson(data);
   }
 
+  /// إعجاب بتعليق أو سحبه. يُرجع العدد الجديد، أو null إن فشل.
+  Future<int?> setCommentLiked({
+    required int reelId,
+    required int commentId,
+    required bool liked,
+  }) async {
+    final path = '/reels/$reelId/comments/$commentId/like/';
+    final response = liked ? await _client.post(path) : await _client.delete(path);
+    if (response.statusCode != 200) return null;
+    try {
+      return (jsonDecode(response.body) as Map<String, dynamic>)['likes_count'] as int?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// يثبّت البائع تعليقاً رئيسياً أوّل القائمة، أو يُنزله (commentId = null).
+  Future<bool> setPinnedComment({required int reelId, int? commentId}) async {
+    final response = commentId == null
+        ? await _client.delete('/reels/$reelId/pin-comment/')
+        : await _client.post('/reels/$reelId/pin-comment/', body: {'comment_id': commentId});
+    return response.statusCode == 200;
+  }
+
+  /// «غير مهتم»: يخرج الريل من خلاصة هذا المشاهد. لا يُنتظر ولا يُعاد.
+  Future<void> markNotInterested({required int reelId}) async {
+    try {
+      await _client.post('/reels/$reelId/not-interested/');
+    } catch (_) {}
+  }
+
   Future<({bool success, String message})> deleteComment({
     required String accessToken,
     required int reelId,

@@ -9,6 +9,15 @@ class MyItemsProvider extends ChangeNotifier {
   bool _isLoading = false;
   String? _errorMessage;
 
+  /// يُمسح عند الخروج: ما كان لهذا الحساب لا يبقى على الشاشة لمن
+  /// يمسك الهاتف بعده (AuthGate._onAuthChanged).
+  void clearForSignOut() {
+    _items = [];
+    _errorMessage = null;
+    notifyListeners();
+  }
+
+
   List<Product> get items => _items;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;

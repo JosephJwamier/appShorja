@@ -15,6 +15,7 @@ import '../../utils/visibility_aware_tab.dart';
 import '../../widgets/reels/reel_comments_sheet.dart';
 import '../../widgets/reels/reel_overlay.dart';
 import '../../widgets/reels/reel_video_pager.dart';
+import 'reel_interactions.dart';
 import '../product_details_screen.dart';
 import '../store_profile_screen.dart';
 import 'my_reels_screen.dart';
@@ -45,6 +46,7 @@ class ReelsFeedScreen extends StatefulWidget {
 }
 
 class _ReelsFeedScreenState extends State<ReelsFeedScreen>
+    with ReelInteractions<ReelsFeedScreen>
     implements RefreshableTab, VisibilityAwareTab {
   final _reelService = ReelService();
   Timer? _viewTimer;
@@ -99,8 +101,7 @@ class _ReelsFeedScreenState extends State<ReelsFeedScreen>
     if (index >= provider.reels.length - 2 &&
         provider.hasMore &&
         !provider.isLoadingMore) {
-      final token = context.read<AuthProvider>().accessToken;
-      if (token != null) provider.loadMore(accessToken: token);
+      provider.loadMore(accessToken: context.read<AuthProvider>().browseToken);
     }
   }
 
@@ -133,6 +134,12 @@ class _ReelsFeedScreenState extends State<ReelsFeedScreen>
   }
 
   // ---- actions ----------------------------------------------------------
+
+  @override
+  Future<void> toggleLikeFor(Reel reel) => _toggleLike(reel);
+
+  @override
+  Future<void> toggleSaveFor(Reel reel) => _toggleSave(reel);
 
   Future<void> _toggleLike(Reel reel) async {
     // البوابة لا `return` صامتة: الخلاصة تُعرض للضيوف، وقلبٌ لا يفعل شيئاً
@@ -209,8 +216,10 @@ class _ReelsFeedScreenState extends State<ReelsFeedScreen>
 
   Future<void> _openTaggedItem(Reel reel) async {
     final item = reel.item;
-    final token = context.read<AuthProvider>().accessToken;
-    if (item == null || token == null) return;
+    // الضيف يفتح المنتج أيضاً: من يشاهد الريل ويضغط على المنتج هو أقرب
+    // الناس إلى الشراء، وكان الضغط لا يفعل شيئاً له.
+    final token = context.read<AuthProvider>().browseToken;
+    if (item == null) return;
     final listing = await ItemService()
         .fetchListingByItemId(accessToken: token, itemId: item.id);
     if (!mounted) return;
@@ -302,6 +311,8 @@ class _ReelsFeedScreenState extends State<ReelsFeedScreen>
                   isActive: _isTabVisible,
                   onPageChanged: _onPageChanged,
                   onCompleted: _onCompleted,
+                  onDoubleTap: (i) => likeByDoubleTap(provider.reels[i]),
+                  onLongPress: (i) => openReelMenu(provider.reels[i]),
                   overlayBuilder: (context, info) => ReelOverlay(
                     reel: info.reel,
                     isMuted: info.isMuted,
@@ -313,6 +324,9 @@ class _ReelsFeedScreenState extends State<ReelsFeedScreen>
                     onTagTap:
                         info.reel.hasTaggedItem ? () => _openTaggedItem(info.reel) : null,
                     onStoreTap: () => _openStore(info.reel),
+                    onFollowTap: isOwnReel(info.reel)
+                        ? null
+                        : () => followStoreOf(info.reel),
                   ),
                 ),
                 _buildTopBar(hasStore),

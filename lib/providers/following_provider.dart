@@ -12,6 +12,15 @@ class FollowingProvider extends ChangeNotifier {
   bool _loading = false;
   bool _loaded = false;
 
+  /// يُمسح عند الخروج: ما كان لهذا الحساب لا يبقى على الشاشة لمن
+  /// يمسك الهاتف بعده (AuthGate._onAuthChanged).
+  void clearForSignOut() {
+    _groups = [];
+    _loaded = false;
+    notifyListeners();
+  }
+
+
   List<FollowedStoreGroup> get groups => _groups;
   List<Product> get items => _groups.expand((g) => g.items).toList();
   bool get isLoading => _loading;

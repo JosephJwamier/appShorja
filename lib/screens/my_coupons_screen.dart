@@ -5,6 +5,7 @@ import '../providers/auth_provider.dart';
 import '../services/store_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/formatters.dart';
+import 'account_settings_screen.dart';
 
 const _months = [
   'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
@@ -118,14 +119,57 @@ class _MyCouponsScreenState extends State<MyCouponsScreen> {
         ),
       );
     }
+    final verified =
+        context.watch<AuthProvider>().user?.phoneVerified ?? false;
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
-        itemCount: _coupons.length,
+        // أوّل سطر تنبيه لمن لم يوثّق رقمه: كوبوناته محفوظة لكنها لا
+        // تُستعمل حتى يوثّقه.
+        itemCount: _coupons.length + (verified ? 0 : 1),
         separatorBuilder: (_, _) => const SizedBox(height: 12),
-        itemBuilder: (context, i) => _couponTile(_coupons[i]),
+        itemBuilder: (context, i) {
+          if (!verified) {
+            if (i == 0) return _verifyBanner();
+            return _couponTile(_coupons[i - 1]);
+          }
+          return _couponTile(_coupons[i]);
+        },
+      ),
+    );
+  }
+
+  Widget _verifyBanner() {
+    return Material(
+      color: AppColors.primary.withValues(alpha: 0.08),
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () async {
+          await Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const AccountSettingsScreen()),
+          );
+          if (mounted) setState(() {});
+        },
+        child: const Padding(
+          padding: EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Icon(Icons.verified_user_outlined, color: AppColors.primary),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'وثّق رقم هاتفك لتستعمل كوبوناتك وتجمع غيرها',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+              Icon(Icons.chevron_left, color: AppColors.primary),
+            ],
+          ),
+        ),
       ),
     );
   }

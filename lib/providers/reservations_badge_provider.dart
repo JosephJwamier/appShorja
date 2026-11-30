@@ -9,6 +9,14 @@ class ReservationsBadgeProvider extends ChangeNotifier {
   final _service = ReservationService();
 
   int _pendingActionCount = 0;
+
+  /// يُمسح عند الخروج: ما كان لهذا الحساب لا يبقى على الشاشة لمن
+  /// يمسك الهاتف بعده (AuthGate._onAuthChanged).
+  void clearForSignOut() {
+    _pendingActionCount = 0;
+    notifyListeners();
+  }
+
   int get pendingActionCount => _pendingActionCount;
 
   /// Background refresh — fetches its own copy of the list. Used at shell

@@ -106,10 +106,11 @@ class _AuctionsListViewState extends State<AuctionsListView>
   Future<void> _load() async {
     final auth = Provider.of<AuthProvider>(context, listen: false);
     final provider = Provider.of<AuctionsProvider>(context, listen: false);
-    if (auth.accessToken == null) return;
+    // الضيف يقرأ المزادات أيضاً برمز فارغ (الخادم يسمح): كان التبويب يبقى
+    // فارغاً لكل من لم يسجّل بعد.
     final q = _auctionFilterQuery;
     await provider.loadAuctions(
-      accessToken: auth.accessToken!,
+      accessToken: auth.browseToken,
       status: q.status,
       activeOnly: q.activeOnly,
       endsBefore: q.endsBefore,
@@ -119,21 +120,20 @@ class _AuctionsListViewState extends State<AuctionsListView>
 
   Future<void> _loadCategories() async {
     final auth = Provider.of<AuthProvider>(context, listen: false);
-    if (auth.accessToken != null) {
-      await Provider.of<CategoryProvider>(
-        context,
-        listen: false,
-      ).loadCategories(accessToken: auth.accessToken!);
-    }
+    await Provider.of<CategoryProvider>(
+      context,
+      listen: false,
+    ).loadCategories(accessToken: auth.browseToken);
   }
 
   Future<void> _loadWithSearch(String search) async {
     final auth = Provider.of<AuthProvider>(context, listen: false);
     final provider = Provider.of<AuctionsProvider>(context, listen: false);
-    if (auth.accessToken == null) return;
+    // الضيف يقرأ المزادات أيضاً برمز فارغ (الخادم يسمح): كان التبويب يبقى
+    // فارغاً لكل من لم يسجّل بعد.
     final q = _auctionFilterQuery;
     await provider.loadAuctions(
-      accessToken: auth.accessToken!,
+      accessToken: auth.browseToken,
       search: search.trim().isNotEmpty ? search.trim() : null,
       status: q.status,
       activeOnly: q.activeOnly,
@@ -145,9 +145,7 @@ class _AuctionsListViewState extends State<AuctionsListView>
   Future<void> _loadMore() async {
     final auth = Provider.of<AuthProvider>(context, listen: false);
     final provider = Provider.of<AuctionsProvider>(context, listen: false);
-    if (auth.accessToken != null) {
-      await provider.loadMore(accessToken: auth.accessToken!);
-    }
+    await provider.loadMore(accessToken: auth.browseToken);
   }
 
   void _onAuctionFilterChanged(_AuctionFilter f) {
@@ -164,13 +162,12 @@ class _AuctionsListViewState extends State<AuctionsListView>
 
   Future<void> _openFilters() async {
     final auth = Provider.of<AuthProvider>(context, listen: false);
-    if (auth.accessToken == null) return;
     final result = await Navigator.push<FilterParams>(
       context,
       MaterialPageRoute(
         builder: (_) => AuctionFilterScreen(
           initialFilters: _filters,
-          accessToken: auth.accessToken!,
+          accessToken: auth.browseToken,
         ),
       ),
     );
@@ -218,10 +215,10 @@ class _AuctionsListViewState extends State<AuctionsListView>
     _debounce = Timer(const Duration(milliseconds: 500), () {
       final auth = Provider.of<AuthProvider>(context, listen: false);
       final provider = Provider.of<AuctionsProvider>(context, listen: false);
-      if (auth.accessToken != null) {
+      {
         final q = _auctionFilterQuery;
         provider.loadAuctions(
-          accessToken: auth.accessToken!,
+          accessToken: auth.browseToken,
           search: value.trim().isNotEmpty ? value.trim() : null,
           status: q.status,
           activeOnly: q.activeOnly,

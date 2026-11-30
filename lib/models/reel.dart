@@ -34,11 +34,15 @@ class ReelItemRef {
   final String? imageUrl;
   final double? price;
 
+  /// لا كمية متبقية (أو لم يعد معروضاً — يراه صاحب المتجر وحده عندها).
+  final bool soldOut;
+
   ReelItemRef({
     required this.id,
     required this.title,
     this.imageUrl,
     this.price,
+    this.soldOut = false,
   });
 
   factory ReelItemRef.fromJson(Map<String, dynamic> json) {
@@ -47,8 +51,27 @@ class ReelItemRef {
       title: (json['title'] ?? json['name']) as String? ?? '',
       imageUrl: (json['image'] ?? json['image_url']) as String?,
       price: json['price'] != null ? _toDouble(json['price']) : null,
+      soldOut: json['sold_out'] as bool? ?? false,
     );
   }
+}
+
+class ReelTopComment {
+  final String username;
+  final String content;
+  final bool isStoreOwner;
+
+  const ReelTopComment({
+    required this.username,
+    required this.content,
+    this.isStoreOwner = false,
+  });
+
+  factory ReelTopComment.fromJson(Map<String, dynamic> json) => ReelTopComment(
+        username: json['username'] as String? ?? '',
+        content: json['content'] as String? ?? '',
+        isStoreOwner: json['is_store_owner'] as bool? ?? false,
+      );
 }
 
 /// تعليق على ريل، أو ردّ على تعليق.
@@ -68,6 +91,13 @@ class ReelComment {
   final bool isStoreOwner;
   final List<ReelComment> replies;
 
+  /// الإعجاب بالتعليق: الأكثر إعجاباً يصعد أعلى القائمة.
+  final int likesCount;
+  final bool isLikedByMe;
+
+  /// ثبّته البائع أوّل التعليقات.
+  final bool isPinned;
+
   ReelComment({
     required this.id,
     required this.userId,
@@ -78,11 +108,20 @@ class ReelComment {
     this.replyToUsername,
     this.isStoreOwner = false,
     this.replies = const [],
+    this.likesCount = 0,
+    this.isLikedByMe = false,
+    this.isPinned = false,
   });
 
   bool get isReply => parentId != null;
 
-  ReelComment copyWith({List<ReelComment>? replies}) => ReelComment(
+  ReelComment copyWith({
+    List<ReelComment>? replies,
+    int? likesCount,
+    bool? isLikedByMe,
+    bool? isPinned,
+  }) =>
+      ReelComment(
         id: id,
         userId: userId,
         username: username,
@@ -92,6 +131,9 @@ class ReelComment {
         replyToUsername: replyToUsername,
         isStoreOwner: isStoreOwner,
         replies: replies ?? this.replies,
+        likesCount: likesCount ?? this.likesCount,
+        isLikedByMe: isLikedByMe ?? this.isLikedByMe,
+        isPinned: isPinned ?? this.isPinned,
       );
 
   factory ReelComment.fromJson(Map<String, dynamic> json) {
@@ -106,6 +148,9 @@ class ReelComment {
       parentId: json['parent_id'] as int?,
       replyToUsername: json['reply_to_username'] as String?,
       isStoreOwner: json['is_store_owner'] as bool? ?? false,
+      likesCount: json['likes_count'] as int? ?? 0,
+      isLikedByMe: json['is_liked_by_me'] as bool? ?? false,
+      isPinned: json['is_pinned'] as bool? ?? false,
       replies: ((json['replies'] as List?) ?? const [])
           .map((e) => ReelComment.fromJson(e as Map<String, dynamic>))
           .toList(),
@@ -128,10 +173,20 @@ class Reel {
   /// محفوظ في مفضلة هذا المشاهد. خاصّ تماماً: لا عدّاد يقابله على الريل،
   /// لأن عدد من حفظوه ليس معلومةً يُراد إظهارها لصاحب المتجر.
   final bool isSavedByMe;
+
+  /// يتابع المشاهد هذا المتجر: يختفي «➕» عن صورته.
+  final bool isFollowingStore;
+
+  /// تعليق واحد تحت الوصف («سارة: كم السعر؟»): المثبّت أو الأكثر إعجاباً.
+  final ReelTopComment? topComment;
   // pending_upload / published / failed / archived — my_reels shows every
   // status, the public feed only ever returns 'published'.
   final String status;
   final DateTime createdAt;
+
+  /// نسبة من أكملوا المشاهدة (0–100) من المشاهدات المسجّلة. تصل في «ريلزاتي»
+  /// فقط، وهي null قبل أول مشاهدة مسجّلة.
+  final int? completionRate;
 
   Reel({
     required this.id,
@@ -146,8 +201,11 @@ class Reel {
     required this.commentsCount,
     required this.isLikedByMe,
     this.isSavedByMe = false,
+    this.isFollowingStore = false,
+    this.topComment,
     this.status = 'published',
     required this.createdAt,
+    this.completionRate,
   });
 
   bool get isPublished => status == 'published';
@@ -159,6 +217,7 @@ class Reel {
   Reel copyWith({
     bool? isLikedByMe,
     bool? isSavedByMe,
+    bool? isFollowingStore,
     int? likesCount,
     int? commentsCount,
     int? viewCount,
@@ -180,8 +239,11 @@ class Reel {
       commentsCount: commentsCount ?? this.commentsCount,
       isLikedByMe: isLikedByMe ?? this.isLikedByMe,
       isSavedByMe: isSavedByMe ?? this.isSavedByMe,
+      isFollowingStore: isFollowingStore ?? this.isFollowingStore,
+      topComment: topComment,
       status: status ?? this.status,
       createdAt: createdAt,
+      completionRate: completionRate,
     );
   }
 
@@ -203,10 +265,15 @@ class Reel {
       commentsCount: json['comments_count'] as int? ?? 0,
       isLikedByMe: json['is_liked_by_me'] as bool? ?? false,
       isSavedByMe: json['is_saved_by_me'] as bool? ?? false,
+      isFollowingStore: json['is_following_store'] as bool? ?? false,
+      topComment: json['top_comment'] is Map<String, dynamic>
+          ? ReelTopComment.fromJson(json['top_comment'] as Map<String, dynamic>)
+          : null,
       status: json['status'] as String? ?? 'published',
       createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at'] as String) ?? DateTime.now()
           : DateTime.now(),
+      completionRate: (json['completion_rate'] as num?)?.round(),
     );
   }
 }

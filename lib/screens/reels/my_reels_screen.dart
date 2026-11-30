@@ -430,6 +430,14 @@ class _ReelTile extends StatelessWidget {
                   const SizedBox(width: 2),
                   Text('${reel.viewCount}',
                       style: const TextStyle(color: Colors.white, fontSize: 10)),
+                  if (reel.completionRate != null) ...[
+                    const SizedBox(width: 8),
+                    // من أكمل المشاهدة: هل يشدّ الفيديو الناس حتى آخره.
+                    const Icon(Icons.check_circle_outline, color: Colors.white, size: 11),
+                    const SizedBox(width: 2),
+                    Text('${reel.completionRate}%',
+                        style: const TextStyle(color: Colors.white, fontSize: 10)),
+                  ],
                 ],
               ),
             ),

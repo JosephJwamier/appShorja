@@ -1,17 +1,19 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
+import '../../../services/api_client.dart';
 import '../models/location_model.dart';
 import '../models/nearby_item_model.dart';
 import '../models/nearby_store_model.dart';
-import '../../../config/api_config.dart';
 
+/// The address calls go through [ApiClient] like every other request: it
+/// renews an expired session on its own. Called directly, the first address
+/// action after half an hour idle — choosing where to deliver, mid-checkout —
+/// failed. `token` stays in the signatures for the callers; the client reads
+/// the current one itself.
 class LocationApiService {
-  static const String _base = ApiConfig.baseUrl;
+  final ApiClient _client = ApiClient.instance;
 
-  Map<String, String> _authHeaders(String token) => {
-    'Content-Type': 'application/json',
-    'Authorization': 'Bearer $token',
-  };
+  static String _withQuery(String path, Map<String, String> params) =>
+      params.isEmpty ? path : '$path?${Uri(queryParameters: params).query}';
 
   // GET /api/locations/
   Future<List<LocationModel>> listLocations({
@@ -27,10 +29,7 @@ class LocationApiService {
     if (locationType != null) params['location_type'] = locationType;
     if (isPrimary != null) params['is_primary'] = isPrimary.toString();
 
-    final uri = Uri.parse(
-      '$_base/locations/',
-    ).replace(queryParameters: params.isEmpty ? null : params);
-    final res = await http.get(uri, headers: _authHeaders(token));
+    final res = await _client.get(_withQuery('/locations/', params));
 
     if (res.statusCode == 200) {
       final body = jsonDecode(res.body);
@@ -49,11 +48,7 @@ class LocationApiService {
     required String token,
     required Map<String, dynamic> data,
   }) async {
-    final res = await http.post(
-      Uri.parse('$_base/locations/'),
-      headers: _authHeaders(token),
-      body: jsonEncode(data),
-    );
+    final res = await _client.post('/locations/', body: data);
     if (res.statusCode != 201) {
       _throwError(res.body, 'فشل إنشاء الموقع');
     }
@@ -65,11 +60,7 @@ class LocationApiService {
     required int id,
     required Map<String, dynamic> data,
   }) async {
-    final res = await http.patch(
-      Uri.parse('$_base/locations/$id/'),
-      headers: _authHeaders(token),
-      body: jsonEncode(data),
-    );
+    final res = await _client.patch('/locations/$id/', body: data);
     if (res.statusCode != 200) {
       _throwError(res.body, 'فشل تحديث الموقع');
     }
@@ -77,10 +68,7 @@ class LocationApiService {
 
   // DELETE /api/locations/{id}/
   Future<void> deleteLocation({required String token, required int id}) async {
-    final res = await http.delete(
-      Uri.parse('$_base/locations/$id/'),
-      headers: _authHeaders(token),
-    );
+    final res = await _client.delete('/locations/$id/');
     if (res.statusCode != 200 && res.statusCode != 204) {
       _throwError(res.body, 'فشل حذف الموقع');
     }
@@ -91,11 +79,7 @@ class LocationApiService {
     required String token,
     required int id,
   }) async {
-    final res = await http.post(
-      Uri.parse('$_base/locations/$id/set_primary/'),
-      headers: _authHeaders(token),
-      body: jsonEncode({}),
-    );
+    final res = await _client.post('/locations/$id/set_primary/', body: {});
     if (res.statusCode != 200) {
       _throwError(res.body, 'فشل تعيين الموقع الرئيسي');
     }
@@ -108,17 +92,13 @@ class LocationApiService {
     double radius = 10,
     String? token,
   }) async {
-    final uri = Uri.parse('$_base/locations/nearby_items/').replace(
-      queryParameters: {
-        'lat': lat.toString(),
-        'lng': lng.toString(),
-        'radius': radius.toString(),
-      },
-    );
-    final headers = token != null
-        ? _authHeaders(token)
-        : const <String, String>{};
-    final res = await http.get(uri, headers: headers);
+    final res = await _client.get(
+        _withQuery('/locations/nearby_items/', {
+          'lat': lat.toString(),
+          'lng': lng.toString(),
+          'radius': radius.toString(),
+        }),
+        auth: token != null);
     if (res.statusCode == 200) {
       final body = jsonDecode(res.body);
       final List raw = body is Map
@@ -138,17 +118,13 @@ class LocationApiService {
     double radius = 10,
     String? token,
   }) async {
-    final uri = Uri.parse('$_base/locations/nearby_stores/').replace(
-      queryParameters: {
-        'lat': lat.toString(),
-        'lng': lng.toString(),
-        'radius': radius.toString(),
-      },
-    );
-    final headers = token != null
-        ? _authHeaders(token)
-        : const <String, String>{};
-    final res = await http.get(uri, headers: headers);
+    final res = await _client.get(
+        _withQuery('/locations/nearby_stores/', {
+          'lat': lat.toString(),
+          'lng': lng.toString(),
+          'radius': radius.toString(),
+        }),
+        auth: token != null);
     if (res.statusCode == 200) {
       final body = jsonDecode(res.body);
       final List raw = body is Map
@@ -177,11 +153,7 @@ class LocationApiService {
     if (condition != null) params['condition'] = condition;
     if (hasLocation != null) params['has_location'] = hasLocation.toString();
 
-    final uri = Uri.parse('$_base/items/').replace(queryParameters: params);
-    final headers = token != null
-        ? _authHeaders(token)
-        : const <String, String>{};
-    final res = await http.get(uri, headers: headers);
+    final res = await _client.get(_withQuery('/items/', params), auth: token != null);
     if (res.statusCode == 200) {
       final body = jsonDecode(res.body);
       final List results = body is Map
@@ -199,14 +171,9 @@ class LocationApiService {
     required String governorate,
     String? token,
   }) async {
-    final uri = Uri.parse(
-      '$_base/stores/',
-    ).replace(
-        queryParameters: {'governorate': governorate, 'page_size': '100'});
-    final headers = token != null
-        ? _authHeaders(token)
-        : const <String, String>{};
-    final res = await http.get(uri, headers: headers);
+    final res = await _client.get(
+        _withQuery('/stores/', {'governorate': governorate, 'page_size': '100'}),
+        auth: token != null);
     if (res.statusCode == 200) {
       final body = jsonDecode(res.body);
       final List results = body is Map

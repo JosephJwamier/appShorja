@@ -202,17 +202,43 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   /// غير null حين تكون هذه النسخة أقدم مما يخدمه الخادم.
   VersionPolicy? _updateRequired;
 
+  late final AuthProvider _auth;
+  bool _wasLoggedIn = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _auth = Provider.of<AuthProvider>(context, listen: false);
+    _auth.addListener(_onAuthChanged);
     _initFuture = _init();
   }
 
   @override
   void dispose() {
+    _auth.removeListener(_onAuthChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  /// الخروج — بالزرّ أو بحذف الحساب أو بانتهاء الجلسة — يمسح من الذاكرة
+  /// كل ما كان لذلك الحساب. المزوّدات تعيش طوال عمر التطبيق، فبدون هذا
+  /// رأى من يمسك الهاتف بعده «من متابعاتك» لصاحبه في الصفحة الرئيسية.
+  void _onAuthChanged() {
+    final loggedIn = _auth.isLoggedIn;
+    if (_wasLoggedIn && !loggedIn) {
+      context.read<FollowingProvider>().clearForSignOut();
+      context.read<ChatsProvider>().clearForSignOut();
+      context.read<WalletProvider>().clearForSignOut();
+      context.read<MyItemsProvider>().clearForSignOut();
+      context.read<ReservationsBadgeProvider>().clearForSignOut();
+      context.read<TransfersProvider>().clearForSignOut();
+      context.read<RepresentativeRequestsProvider>().clearForSignOut();
+      context.read<StoreProvider>().clearForSignOut();
+      context.read<ReelsProvider>().clearForSignOut();
+      context.read<LedgerProvider>().clear();
+    }
+    _wasLoggedIn = loggedIn;
   }
 
   // يُعاد السؤال عند العودة إلى التطبيق، لا عند الإقلاع وحده: تطبيقٌ

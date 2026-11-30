@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../features/location/models/nearby_item_model.dart';
 import '../models/listing.dart';
 import '../providers/auth_provider.dart';
+import '../utils/auth_gate.dart';
 import '../services/item_service.dart';
 import '../services/notification_service.dart';
 import '../services/reservation_service.dart';
@@ -38,11 +39,8 @@ class _ItemFromMapScreenState extends State<ItemFromMapScreen> {
   }
 
   Future<void> _loadListing() async {
-    final token = context.read<AuthProvider>().accessToken;
-    if (token == null) {
-      setState(() => _loadingListing = false);
-      return;
-    }
+    // السعر وزرّ الحجز للضيف أيضاً؛ الحجز نفسه يطلب الدخول.
+    final token = context.read<AuthProvider>().browseToken;
     try {
       final listing = await ItemService().fetchListingByItemId(
         accessToken: token,
@@ -56,6 +54,8 @@ class _ItemFromMapScreenState extends State<ItemFromMapScreen> {
 
   Future<void> _reserve() async {
     if (_listing == null) return;
+    if (!await requireAuth(context, reason: 'لحجز هذا المنتج')) return;
+    if (!mounted) return;
     final auth = context.read<AuthProvider>();
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _isReserving = true);
@@ -126,6 +126,8 @@ class _ItemFromMapScreenState extends State<ItemFromMapScreen> {
   }
 
   Future<void> _toggleFavorite() async {
+    if (!await requireAuth(context, reason: 'لحفظ هذا المنتج')) return;
+    if (!mounted) return;
     final auth = context.read<AuthProvider>();
     final messenger = ScaffoldMessenger.of(context);
     final next = !_isFavorite;
@@ -149,6 +151,8 @@ class _ItemFromMapScreenState extends State<ItemFromMapScreen> {
   }
 
   Future<void> _pickDeliveryLocation() async {
+    if (!await requireAuth(context, reason: 'لاختيار موقع التسليم')) return;
+    if (!mounted) return;
     final token = context.read<AuthProvider>().accessToken;
     if (token == null) return;
     final loc = await showLocationPickerSheet(

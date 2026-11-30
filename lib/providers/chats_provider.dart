@@ -15,6 +15,17 @@ class ChatsProvider extends ChangeNotifier {
   String? _accessToken;
   bool _archived = false;
 
+  /// يُمسح عند الخروج: ما كان لهذا الحساب لا يبقى على الشاشة لمن
+  /// يمسك الهاتف بعده (AuthGate._onAuthChanged).
+  void clearForSignOut() {
+    _chats = [];
+    _nextPageUrl = null;
+    _accessToken = null;
+    _archived = false;
+    notifyListeners();
+  }
+
+
   List<ChatSummary> get chats => _chats;
   bool get isLoading => _isLoading;
   bool get isLoadingMore => _isLoadingMore;

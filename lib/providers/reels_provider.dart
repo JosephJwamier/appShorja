@@ -25,6 +25,14 @@ class ReelsProvider extends ChangeNotifier {
   bool get hasMore => _hasMore;
 
   List<Reel> _myReels = [];
+
+  /// يُمسح عند الخروج: ما كان لهذا الحساب لا يبقى على الشاشة لمن
+  /// يمسك الهاتف بعده (AuthGate._onAuthChanged).
+  void clearForSignOut() {
+    _myReels = [];
+    notifyListeners();
+  }
+
   bool _isLoadingMyReels = false;
   String? _myReelsError;
 
@@ -125,6 +133,38 @@ class ReelsProvider extends ChangeNotifier {
   void showSingleReel(Reel reel) {
     _singleReels = [reel];
     notifyListeners();
+  }
+
+  /// The reel as it stands now in any list, or null.
+  Reel? findReel(int reelId) {
+    for (final list in [_reels, _storeReels, _savedReels, _singleReels, _myReels]) {
+      for (final r in list) {
+        if (r.id == reelId) return r;
+      }
+    }
+    return null;
+  }
+
+  /// Followed from a reel's avatar: every reel of that store loses its ➕.
+  void applyFollowUpdate(int storeId, bool following) {
+    var changed = false;
+    for (final list in [_reels, _myReels, _storeReels, _savedReels, _singleReels]) {
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].store.id == storeId && list[i].isFollowingStore != following) {
+          list[i] = list[i].copyWith(isFollowingStore: following);
+          changed = true;
+        }
+      }
+    }
+    if (changed) notifyListeners();
+  }
+
+  /// «غير مهتم»: out of the feed at once. It stays in a store's grid or
+  /// the saved list, where the viewer went looking for it.
+  void removeFromFeed(int reelId) {
+    final before = _reels.length;
+    _reels.removeWhere((r) => r.id == reelId);
+    if (_reels.length != before) notifyListeners();
   }
 
   bool _patchEverywhere(int reelId, Reel Function(Reel) transform) {
