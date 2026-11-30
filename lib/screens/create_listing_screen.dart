@@ -6,6 +6,9 @@ import '../providers/auctions_provider.dart';
 import '../services/item_service.dart';
 import '../services/notification_service.dart';
 import '../utils/amount_input.dart';
+import '../utils/formatters.dart';
+import '../models/auction.dart'
+    show kAuctionMinIncrement, kAuctionMinStartingPrice;
 
 class CreateListingScreen extends StatefulWidget {
   final int itemId;
@@ -67,8 +70,18 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
 
   String _formatDateTime(DateTime dt) {
     final months = [
-      'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
-      'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'
+      'يناير',
+      'فبراير',
+      'مارس',
+      'أبريل',
+      'مايو',
+      'يونيو',
+      'يوليو',
+      'أغسطس',
+      'سبتمبر',
+      'أكتوبر',
+      'نوفمبر',
+      'ديسمبر',
     ];
     final day = dt.day;
     final month = months[dt.month - 1];
@@ -95,9 +108,7 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
     );
     if (time == null) return null;
 
-    return DateTime(
-      date.year, date.month, date.day, time.hour, time.minute,
-    );
+    return DateTime(date.year, date.month, date.day, time.hour, time.minute);
   }
 
   Future<void> _submit() async {
@@ -144,11 +155,15 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
 
       // تحديث المكان المركزي المناسب
       if (_isAuction) {
-        await Provider.of<AuctionsProvider>(context, listen: false)
-            .loadAuctions(accessToken: auth.accessToken!);
+        await Provider.of<AuctionsProvider>(
+          context,
+          listen: false,
+        ).loadAuctions(accessToken: auth.accessToken!);
       } else {
-        await Provider.of<ItemsProvider>(context, listen: false)
-            .loadListings(accessToken: auth.accessToken!);
+        await Provider.of<ItemsProvider>(
+          context,
+          listen: false,
+        ).loadListings(accessToken: auth.accessToken!);
       }
 
       if (!mounted) return;
@@ -235,7 +250,10 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                 ),
               ),
               const SizedBox(height: 20),
-              if (_isAuction) ..._buildAuctionFields() else ..._buildFixedFields(),
+              if (_isAuction)
+                ..._buildAuctionFields()
+              else
+                ..._buildFixedFields(),
               const SizedBox(height: 24),
               if (_errorMessage != null)
                 Padding(
@@ -259,8 +277,9 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
               TextButton(
                 onPressed: _isLoading
                     ? null
-                    : () => Navigator.of(context)
-                        .popUntil((route) => route.isFirst),
+                    : () => Navigator.of(
+                        context,
+                      ).popUntil((route) => route.isFirst),
                 child: const Text('إبقاؤه كمسوّدة الآن'),
               ),
             ],
@@ -345,6 +364,9 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
           if (v == null || v.trim().isEmpty) return 'السعر الافتتاحي مطلوب';
           final n = parseAmount(v);
           if (n == null || n <= 0) return 'يجب أن يكون رقماً موجباً';
+          if (n < kAuctionMinStartingPrice) {
+            return 'أقل سعر افتتاحي ${formatIqd(kAuctionMinStartingPrice)}';
+          }
           return null;
         },
       ),
@@ -362,6 +384,9 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
           if (v == null || v.trim().isEmpty) return 'الحدّ الأدنى مطلوب';
           final n = parseAmount(v);
           if (n == null || n <= 0) return 'يجب أن يكون رقماً موجباً';
+          if (n < kAuctionMinIncrement) {
+            return 'أقل زيادة ${formatIqd(kAuctionMinIncrement)}';
+          }
           return null;
         },
       ),

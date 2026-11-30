@@ -312,7 +312,13 @@ class ItemService {
     final response = await http.Response.fromStream(streamedResponse);
 
     if (response.statusCode != 201 && response.statusCode != 200) {
-      throw Exception('فشل إنشاء المزاد');
+      // سبب الرفض كما قاله الخادم (أقل سعر افتتاحي، أقل زيادة...).
+      String? reason;
+      try {
+        final body = jsonDecode(response.body) as Map<String, dynamic>;
+        reason = body['message'] as String?;
+      } catch (_) {}
+      throw Exception(reason ?? 'فشل إنشاء المزاد');
     }
   }
 

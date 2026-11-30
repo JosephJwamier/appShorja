@@ -22,6 +22,7 @@ import 'store_profile_screen.dart' show VisitStoreButton;
 import 'reservations_screen.dart';
 import '../utils/auth_gate.dart';
 import '../utils/amount_input.dart';
+import '../widgets/auction/auto_bid_sheet.dart';
 
 class AuctionDetailsScreen extends StatefulWidget {
   final Auction auction;
@@ -52,7 +53,22 @@ class _AuctionDetailsScreenState extends State<AuctionDetailsScreen> {
 
   WebSocketChannel? _channel;
   StreamSubscription? _subscription;
+
+  /// «متصل» فقط بعد أول رسالة من الخادم (يرسل حالة المزاد عند القبول)،
+  /// لا لحظة فتح المقبس — كانت الشاشة تقول «متصل» والاتصال لم يتمّ.
   bool _isConnected = false;
+
+  /// المقبس مفتوح أو قيد الفتح.
+  bool _socketLive = false;
+
+  /// اتصلنا مرةً على الأقل: أي اتصال بعده إعادةُ اتصال، وما فات أثناء
+  /// الانقطاع يُجلب من جديد.
+  bool _everConnected = false;
+
+  /// آخر مرة أعاد فيها العدّاد الجلب بعد أن حان البدء أو الانتهاء.
+  DateTime? _lastClockRefresh;
+  bool _isTogglingReminder = false;
+  bool _isSettingAutoBid = false;
   Timer? _ticker;
   Timer? _reconnectTimer;
   int _reconnectAttempts = 0;
@@ -70,37 +86,60 @@ class _AuctionDetailsScreenState extends State<AuctionDetailsScreen> {
       itemName: _auction.item.title,
       contentType: 'auction',
     );
-    if (_auction.isActive) {
+    if (_wantsSocket) {
       _connectWebSocket();
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => _refreshAuction());
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      _checkClock();
+      setState(() {});
     });
   }
 
+  /// القادم يسمع «بدأ المزاد»، والنشط يسمع المزايدات والانتهاء.
+  bool get _wantsSocket => _auction.isActive || _auction.isUpcoming;
+
+  /// حان وقت البدء أو الانتهاء على ساعة الهاتف: يُعاد جلب المزاد بدل أن
+  /// يبقى «قادم» أو «نشط» حتى يخرج المستخدم ويعود. مرة كل 15 ثانية على
+  /// الأكثر، فالخادم يقلب الحالة بمهمّة دورية قد تتأخر دقيقة.
+  void _checkClock() {
+    final now = DateTime.now();
+    final due =
+        (_auction.isUpcoming && !_auction.startTime.isAfter(now)) ||
+        (_auction.status == 'active' && !_auction.endTime.isAfter(now));
+    if (!due || _isRefreshing) return;
+    final last = _lastClockRefresh;
+    if (last != null && now.difference(last) < const Duration(seconds: 15)) {
+      return;
+    }
+    _lastClockRefresh = now;
+    _refreshAuction();
+  }
+
   void _connectWebSocket() {
+    _subscription?.cancel();
+    _channel?.sink.close();
     try {
       final url = Uri.parse(ApiConfig.wsUrl('/ws/auction/${_auction.id}/'));
       _channel = WebSocketChannel.connect(url);
+      _socketLive = true;
 
       _subscription = _channel!.stream.listen(
         _handleMessage,
-        onError: (_) {
-          if (mounted) setState(() => _isConnected = false);
-          _scheduleReconnect();
-        },
-        onDone: () {
-          if (mounted) setState(() => _isConnected = false);
-          _scheduleReconnect();
-        },
+        onError: (_) => _onSocketClosed(),
+        onDone: _onSocketClosed,
       );
-
-      _reconnectAttempts = 0;
-      setState(() => _isConnected = true);
     } catch (_) {
+      _socketLive = false;
       _scheduleReconnect();
     }
+  }
+
+  void _onSocketClosed() {
+    _socketLive = false;
+    if (mounted) setState(() => _isConnected = false);
+    _scheduleReconnect();
   }
 
   /// A dropped connection is common on mobile networks — without this the
@@ -108,7 +147,7 @@ class _AuctionDetailsScreenState extends State<AuctionDetailsScreen> {
   /// and reopens the screen. Backs off up to 30s so a genuinely offline
   /// device isn't hammered with reconnect attempts.
   void _scheduleReconnect() {
-    if (!mounted || !_auction.isActive) return;
+    if (!mounted || !_wantsSocket) return;
     _reconnectTimer?.cancel();
     _reconnectAttempts++;
     final delaySeconds = [
@@ -119,13 +158,31 @@ class _AuctionDetailsScreenState extends State<AuctionDetailsScreen> {
       30,
     ][(_reconnectAttempts - 1).clamp(0, 4)];
     _reconnectTimer = Timer(Duration(seconds: delaySeconds), () {
-      if (mounted && !_isConnected) _connectWebSocket();
+      if (mounted && !_socketLive) _connectWebSocket();
     });
   }
 
   void _handleMessage(dynamic message) {
     try {
       final data = jsonDecode(message as String) as Map<String, dynamic>;
+
+      if (!_isConnected && mounted) {
+        final reconnected = _everConnected;
+        _everConnected = true;
+        _reconnectAttempts = 0;
+        setState(() => _isConnected = true);
+        // ما فات أثناء الانقطاع: مزايدات، أو انتهاء المزاد نفسه.
+        if (reconnected) _refreshAuction();
+      }
+
+      final event = data['event'];
+      if (data['type'] == 'auction_update' &&
+          (event == 'auction_started' ||
+              event == 'auction_ended' ||
+              event == 'auction_cancelled')) {
+        _onAuctionStateEvent(event as String);
+        return;
+      }
 
       if (data['type'] == 'auction_update' && data['event'] == 'new_bid') {
         final bidData = data['data'] as Map<String, dynamic>;
@@ -151,8 +208,7 @@ class _AuctionDetailsScreenState extends State<AuctionDetailsScreen> {
         if (bidAmount + 0.01 < _auction.currentPrice) return;
 
         final serverTotal = int.tryParse('${bidData['total_bids']}');
-        final serverMinimum =
-            double.tryParse('${bidData['minimum_next_bid']}');
+        final serverMinimum = double.tryParse('${bidData['minimum_next_bid']}');
 
         final newBid = Bid(
           id: -DateTime.now().millisecondsSinceEpoch,
@@ -193,6 +249,32 @@ class _AuctionDetailsScreenState extends State<AuctionDetailsScreen> {
     } catch (_) {
       // تجاهل الرسائل غير المفهومة
     }
+  }
+
+  /// الخادم يقول إن المزاد بدأ أو انتهى أو أُلغي: تتغيّر الشاشة فوراً،
+  /// ثم يُجلب المزاد كاملاً (الفائز، السعر النهائي).
+  void _onAuctionStateEvent(String event) {
+    if (!mounted) return;
+    final status = switch (event) {
+      'auction_started' => 'active',
+      'auction_ended' => 'ended',
+      _ => 'cancelled',
+    };
+    final message = switch (event) {
+      'auction_started' => 'بدأ المزاد — يمكنك المزايدة الآن',
+      'auction_ended' => 'انتهى المزاد',
+      _ => 'ألغى البائع المزاد',
+    };
+    setState(() => _auction = _auction.copyWith(status: status));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: event == 'auction_started'
+            ? AppColors.primary
+            : AppColors.secondary,
+      ),
+    );
+    _refreshAuction();
   }
 
   @override
@@ -237,6 +319,8 @@ class _AuctionDetailsScreenState extends State<AuctionDetailsScreen> {
         _minimumNextBid = bidsResult.minimumNextBid;
         _isRefreshing = false;
       });
+      // بدأ المزاد أثناء فتح الشاشة: يبدأ الاستماع للمزايدات.
+      if (_wantsSocket && !_socketLive) _connectWebSocket();
       _fetchMyStatus();
     } catch (_) {
       if (!mounted) return;
@@ -480,9 +564,13 @@ class _AuctionDetailsScreenState extends State<AuctionDetailsScreen> {
       } else {
         setState(() {
           _isPlacingBid = false;
-          // تحديث الحد الأدنى مباشرةً بدون انتظار WebSocket أو refresh
-          _minimumNextBid = amount + rollbackAuction.minimumIncrement;
+          // الحد الأدنى كما قاله الخادم: قد تكون مزايدة تلقائية لغيرك
+          // أجابت عن مزايدتك فرفعت السعر.
+          _minimumNextBid =
+              result.minimumNextBid ??
+              amount + rollbackAuction.minimumIncrement;
         });
+        if (result.isWinning == false) _refreshAuction();
         // أول مزايدة ناجحة هي أول لحظة يصبح فيها إشعار "انتصار المزاد/تجاوز
         // العرض" مفيدًا فعليًا — نطلب إذن الإشعارات هنا بدل أول فتحة للتطبيق.
         NotificationService.requestPermissionIfNeeded();
@@ -551,6 +639,7 @@ class _AuctionDetailsScreenState extends State<AuctionDetailsScreen> {
         : calcMin;
     final countdown = _countdownParts();
     final showBidBar = _auction.isActive && !isOwner;
+    final showReminderBar = _auction.isUpcoming && !isOwner;
 
     // الفائز: من حقل winner في API أو أعلى bid isWinning
     final winnerUser =
@@ -875,12 +964,16 @@ class _AuctionDetailsScreenState extends State<AuctionDetailsScreen> {
               ),
 
             // مساحة سفليّة حتى لا يغطّي شريط المزايدة آخر عنصر
-            SizedBox(height: showBidBar ? 120 : 32),
+            SizedBox(height: showBidBar ? 160 : (showReminderBar ? 110 : 32)),
           ],
         ),
 
         // الشريط السفليّ الثابت للمزايدة
-        bottomNavigationBar: showBidBar ? _buildBidBar(minNextBid) : null,
+        bottomNavigationBar: showBidBar
+            ? _buildBidBar(minNextBid)
+            : showReminderBar
+            ? _buildReminderBar()
+            : null,
       ),
     );
   }
@@ -987,16 +1080,163 @@ class _AuctionDetailsScreenState extends State<AuctionDetailsScreen> {
             ],
           ),
           const SizedBox(height: 8),
-          Text(
-            'أقل مزايدة قادمة مطلوبة: ${formatIqd(minNextBid)}',
-            style: const TextStyle(
-              color: AppColors.onSurfaceVariant,
-              fontSize: 11,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'أقل مزايدة قادمة مطلوبة: ${formatIqd(minNextBid)}',
+                  style: const TextStyle(
+                    color: AppColors.onSurfaceVariant,
+                    fontSize: 11,
+                  ),
+                ),
+              ),
+              _AutoBidButton(
+                currentMax: _auction.myAutoBidMax,
+                busy: _isSettingAutoBid,
+                onTap: () => _openAutoBid(minNextBid),
+              ),
+            ],
           ),
         ],
       ),
     );
+  }
+
+  /// «ذكّرني»: للمزاد القادم بدل شريط المزايدة.
+  Widget _buildReminderBar() {
+    final on = _auction.isReminderSet;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      decoration: BoxDecoration(
+        color: AppColors.surface.withValues(alpha: 0.95),
+        border: Border(
+          top: BorderSide(
+            color: AppColors.outlineVariant.withValues(alpha: 0.3),
+          ),
+        ),
+      ),
+      child: SizedBox(
+        height: 56,
+        child: on
+            ? OutlinedButton.icon(
+                onPressed: _isTogglingReminder ? null : _toggleReminder,
+                icon: const Icon(Icons.notifications_active),
+                label: const Text(
+                  'سنذكّرك حين يبدأ — إلغاء التذكير',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.primary,
+                  side: const BorderSide(color: AppColors.primary),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              )
+            : ElevatedButton.icon(
+                onPressed: _isTogglingReminder ? null : _toggleReminder,
+                icon: const Icon(Icons.notifications_none),
+                label: const Text(
+                  'ذكّرني حين يبدأ المزاد',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primaryContainer,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+      ),
+    );
+  }
+
+  Future<void> _toggleReminder() async {
+    if (!await requireAuth(context, reason: 'لنذكّرك بالمزاد')) return;
+    if (!mounted) return;
+    final want = !_auction.isReminderSet;
+    setState(() {
+      _isTogglingReminder = true;
+      _auction = _auction.copyWith(isReminderSet: want);
+    });
+    final result = await AuctionService().setReminder(
+      auctionId: _auction.id,
+      on: want,
+    );
+    if (!mounted) return;
+    setState(() {
+      _isTogglingReminder = false;
+      if (!result.success) {
+        _auction = _auction.copyWith(isReminderSet: !want);
+      }
+    });
+    if (result.success && want) {
+      // التذكير إشعار: لا فائدة منه بلا إذن الإشعارات.
+      NotificationService.requestPermissionIfNeeded();
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(result.message),
+        backgroundColor: result.success ? AppColors.primary : AppColors.error,
+      ),
+    );
+  }
+
+  Future<void> _openAutoBid(double minNextBid) async {
+    if (!await requireAuth(context, reason: 'للمزايدة')) return;
+    if (!mounted) return;
+    final choice = await showAutoBidSheet(
+      context,
+      minimumNextBid: minNextBid,
+      increment: _auction.minimumIncrement,
+      currentMax: _auction.myAutoBidMax,
+    );
+    if (choice == null || !mounted) return;
+
+    setState(() => _isSettingAutoBid = true);
+    final service = AuctionService();
+    final String message;
+    final bool ok;
+    switch (choice) {
+      case StopAutoBid():
+        ok = await service.cancelAutoBid(auctionId: _auction.id);
+        message = ok
+            ? 'أُوقفت المزايدة التلقائية'
+            : 'تعذّر الإيقاف، حاول مجدداً';
+        if (ok && mounted) {
+          setState(() => _auction = _auction.copyWith(clearAutoBid: true));
+        }
+      case SetAutoBid(:final maxAmount):
+        final result = await service.setAutoBid(
+          auctionId: _auction.id,
+          maxAmount: maxAmount,
+        );
+        ok = result.success;
+        message = result.message;
+        if (ok && mounted) {
+          setState(() {
+            _auction = result.autoBidActive && result.autoBidMax != null
+                ? _auction.copyWith(myAutoBidMax: result.autoBidMax)
+                : _auction.copyWith(clearAutoBid: true);
+            if (result.minimumNextBid != null) {
+              _minimumNextBid = result.minimumNextBid;
+            }
+          });
+          NotificationService.requestPermissionIfNeeded();
+        }
+    }
+    if (!mounted) return;
+    setState(() => _isSettingAutoBid = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: ok ? AppColors.primary : AppColors.error,
+      ),
+    );
+    // السعر والسجلّ والحالة كما صارت بعد مزايدات المنصّة.
+    if (ok) _refreshAuction();
   }
 }
 
@@ -1574,6 +1814,44 @@ class _BidTile extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// «مزايدة تلقائية» تحت شريط المزايدة: يفتح الورقة، ويقول الحد إن كان مفعّلاً.
+class _AutoBidButton extends StatelessWidget {
+  final double? currentMax;
+  final bool busy;
+  final VoidCallback onTap;
+
+  const _AutoBidButton({
+    required this.currentMax,
+    required this.busy,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final on = currentMax != null;
+    return TextButton.icon(
+      onPressed: busy ? null : onTap,
+      style: TextButton.styleFrom(
+        foregroundColor: AppColors.primaryContainer,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        minimumSize: const Size(0, 32),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      icon: busy
+          ? const SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Icon(on ? Icons.bolt : Icons.bolt_outlined, size: 18),
+      label: Text(
+        on ? 'تلقائية حتى ${formatIqd(currentMax!)}' : 'مزايدة تلقائية',
+        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
       ),
     );
   }

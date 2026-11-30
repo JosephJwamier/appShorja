@@ -6,6 +6,61 @@ library;
 import '../utils/formatters.dart';
 import 'product.dart';
 
+/// الرسالة المقتبسة فوق ردّ (`reply_to` من الخادم).
+class ChatReplyRef {
+  final int id;
+  final int? senderId;
+  final String senderName;
+  final String content;
+  final String type;
+  final bool hasImage;
+  final bool isDeleted;
+
+  const ChatReplyRef({
+    required this.id,
+    required this.senderId,
+    required this.senderName,
+    required this.content,
+    required this.type,
+    this.hasImage = false,
+    this.isDeleted = false,
+  });
+
+  /// سطر واحد يُعرض في الاقتباس.
+  String get preview {
+    if (isDeleted) return 'حُذفت هذه الرسالة';
+    if (content.trim().isNotEmpty) return content;
+    if (hasImage) return '📷 صورة';
+    return '';
+  }
+
+  static ChatReplyRef? fromJson(dynamic json) {
+    if (json is! Map) return null;
+    final id = json['id'];
+    if (id is! int) return null;
+    return ChatReplyRef(
+      id: id,
+      senderId: json['sender_id'] as int?,
+      senderName: json['sender_name'] as String? ?? '',
+      content: json['content'] as String? ?? '',
+      type: json['type'] as String? ?? 'user',
+      hasImage: json['has_image'] as bool? ?? false,
+      isDeleted: json['is_deleted'] as bool? ?? false,
+    );
+  }
+
+  /// من رسالة معروضة (عند الردّ عليها قبل أن يعيدها الخادم).
+  factory ChatReplyRef.of(ChatMessage m) => ChatReplyRef(
+        id: m.id,
+        senderId: m.senderId,
+        senderName: m.senderName,
+        content: m.isOffer ? 'عرض سعر' : m.content,
+        type: m.messageType,
+        hasImage: m.attachmentUrl != null,
+        isDeleted: m.isDeletedForEveryone,
+      );
+}
+
 class ChatMessage {
   final int id;
   final int? senderId;
@@ -21,8 +76,24 @@ class ChatMessage {
   /// الخيار (لون/مقاس) الذي قُدّم السعر عليه؛ null لمنتج بلا خيارات.
   final int? offerVariantId;
   final String? offerStatus;
+
+  /// متى ينتهي العرض: المعلّق بعد مدة من إرساله، والمقبول بعد مدة من قبوله.
+  final DateTime? offerExpiresAt;
   final bool isRedeemed;
+
+  /// فقاعة أُرسلت من هذا الجهاز ولم يؤكدها الخادم بعد.
   final bool isPending;
+
+  /// لم يؤكدها الخادم في الوقت: تُعرض مع «أعد الإرسال».
+  final bool isFailed;
+
+  /// المعرّف الذي أعطاه التطبيق للفقاعة المعلّقة، ويعيده الخادم مع صداها.
+  final String? clientId;
+  final ChatReplyRef? replyTo;
+  final DateTime? editedAt;
+  final bool isDeletedForEveryone;
+  final bool canEdit;
+  final bool canDeleteForEveryone;
 
   ChatMessage({
     required this.id,
@@ -37,11 +108,26 @@ class ChatMessage {
     this.offerQuantity,
     this.offerVariantId,
     this.offerStatus,
+    this.offerExpiresAt,
     this.isRedeemed = false,
     this.isPending = false,
+    this.isFailed = false,
+    this.clientId,
+    this.replyTo,
+    this.editedAt,
+    this.isDeletedForEveryone = false,
+    this.canEdit = false,
+    this.canDeleteForEveryone = false,
   });
 
   bool get isOffer => messageType == 'offer' || messageType == 'counter_offer';
+  bool get isCounterOffer => messageType == 'counter_offer';
+
+  /// انتهت مدته على ساعة الهاتف (الخادم يحسم عند الردّ أو الحجز).
+  bool get offerExpired {
+    final at = offerExpiresAt;
+    return at != null && DateTime.now().isAfter(at);
+  }
 
   /// Optimistic local echo of a message this device just sent, inserted the
   /// instant the user hits send instead of waiting for it to round-trip
@@ -50,6 +136,8 @@ class ChatMessage {
     required int id,
     required int? senderId,
     required String content,
+    String? clientId,
+    ChatReplyRef? replyTo,
   }) =>
       ChatMessage(
         id: id,
@@ -61,24 +149,45 @@ class ChatMessage {
         isRead: false,
         createdAt: DateTime.now(),
         isPending: true,
+        clientId: clientId,
+        replyTo: replyTo,
       );
 
-  ChatMessage copyWith({String? offerStatus, bool? isRedeemed, bool? isRead}) =>
+  ChatMessage copyWith({
+    String? offerStatus,
+    DateTime? offerExpiresAt,
+    bool? isRedeemed,
+    bool? isRead,
+    bool? isPending,
+    bool? isFailed,
+    String? content,
+    DateTime? editedAt,
+    bool? isDeletedForEveryone,
+    bool clearAttachment = false,
+  }) =>
       ChatMessage(
         id: id,
         senderId: senderId,
         senderName: senderName,
-        content: content,
+        content: content ?? this.content,
         messageType: messageType,
-        attachmentUrl: attachmentUrl,
+        attachmentUrl: clearAttachment ? null : attachmentUrl,
         isRead: isRead ?? this.isRead,
         createdAt: createdAt,
         offerAmount: offerAmount,
         offerQuantity: offerQuantity,
         offerVariantId: offerVariantId,
         offerStatus: offerStatus ?? this.offerStatus,
+        offerExpiresAt: offerExpiresAt ?? this.offerExpiresAt,
         isRedeemed: isRedeemed ?? this.isRedeemed,
-        isPending: isPending,
+        isPending: isPending ?? this.isPending,
+        isFailed: isFailed ?? this.isFailed,
+        clientId: clientId,
+        replyTo: replyTo,
+        editedAt: editedAt ?? this.editedAt,
+        isDeletedForEveryone: isDeletedForEveryone ?? this.isDeletedForEveryone,
+        canEdit: canEdit,
+        canDeleteForEveryone: canDeleteForEveryone,
       );
 
   static double? _toDoubleOrNull(dynamic v) {
@@ -86,6 +195,9 @@ class ChatMessage {
     if (v is num) return v.toDouble();
     return double.tryParse(v.toString());
   }
+
+  static DateTime? _date(dynamic v) =>
+      v == null ? null : DateTime.tryParse(v.toString());
 
   /// REST shape (MessageSerializer) — used for initial history load.
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
@@ -103,18 +215,29 @@ class ChatMessage {
       offerQuantity: json['offer_quantity'] as int?,
       offerVariantId: json['offer_variant'] as int?,
       offerStatus: json['offer_status'] as String?,
+      offerExpiresAt: _date(json['offer_expires_at']),
       isRedeemed: json['is_redeemed'] as bool? ?? false,
+      replyTo: ChatReplyRef.fromJson(json['reply_to']),
+      editedAt: _date(json['edited_at']),
+      isDeletedForEveryone: json['is_deleted_for_everyone'] as bool? ?? false,
+      canEdit: json['can_edit'] as bool? ?? false,
+      canDeleteForEveryone: json['can_delete_for_everyone'] as bool? ?? false,
     );
   }
 
   /// WebSocket broadcast shape (ChatConsumer.chat_message) — used for live messages.
-  factory ChatMessage.fromWsEvent(Map<String, dynamic> json) {
+  /// [myId]: a message I sent myself is mine to edit or delete for everyone
+  /// for a while (the REST shape says so; the socket does not).
+  factory ChatMessage.fromWsEvent(Map<String, dynamic> json, {int? myId}) {
+    final senderId = json['sender_id'] as int?;
+    final type = json['message_type'] as String? ?? 'user';
+    final mine = myId != null && senderId == myId;
     return ChatMessage(
       id: json['message_id'] as int,
-      senderId: json['sender_id'] as int?,
+      senderId: senderId,
       senderName: json['sender'] as String? ?? '',
       content: json['message'] as String? ?? '',
-      messageType: json['message_type'] as String? ?? 'user',
+      messageType: type,
       attachmentUrl: json['attachment_url'] as String?,
       isRead: false,
       createdAt:
@@ -123,6 +246,11 @@ class ChatMessage {
       offerQuantity: json['offer_quantity'] as int?,
       offerVariantId: json['offer_variant'] as int?,
       offerStatus: json['offer_status'] as String?,
+      offerExpiresAt: _date(json['offer_expires_at']),
+      clientId: json['client_id'] as String?,
+      replyTo: ChatReplyRef.fromJson(json['reply_to']),
+      canEdit: mine && type == 'user',
+      canDeleteForEveryone: mine && (type == 'user' || type == 'image'),
     );
   }
 }
@@ -261,6 +389,9 @@ class ChatConversation {
   final String otherUserName;
   final String? otherUserAvatarUrl;
   final bool otherUserOnline;
+
+  /// «آخر ظهور» للطرف الآخر: آخر مرة فتح محادثة أو خرج منها.
+  final DateTime? otherUserLastSeen;
   final List<ChatMessage> messages;
   final Product? item;
   final bool hasMoreMessages;
@@ -279,6 +410,7 @@ class ChatConversation {
     required this.otherUserName,
     this.otherUserAvatarUrl,
     this.otherUserOnline = false,
+    this.otherUserLastSeen,
     required this.messages,
     this.item,
     this.hasMoreMessages = false,
@@ -316,6 +448,8 @@ class ChatConversation {
       otherUserName: other is Map ? (other['username'] as String? ?? '') : '',
       otherUserAvatarUrl: other is Map ? other['avatar_url'] as String? : null,
       otherUserOnline: json['other_user_online'] as bool? ?? false,
+      otherUserLastSeen:
+          DateTime.tryParse(json['other_user_last_seen']?.toString() ?? ''),
       messages: rawMessages
           .cast<Map<String, dynamic>>()
           .map((e) => ChatMessage.fromJson(e))

@@ -18,6 +18,8 @@ class NotificationsScreen extends StatelessWidget {
       case 'new_bid': return Icons.gavel;
       case 'auction_won': return Icons.emoji_events_outlined;
       case 'outbid': return Icons.trending_up;
+      case 'auction_started': return Icons.notifications_active_outlined;
+      case 'auto_bid_exhausted': return Icons.bolt_outlined;
       case 'reservation_created':
       case 'reservation_confirmed': return Icons.bookmark_added_outlined;
       case 'reservation_expiring': return Icons.timer_outlined;

@@ -48,6 +48,8 @@ Future<void> navigateForNotificationTap(
     case 'new_bid':
     case 'outbid':
     case 'auction_ending_soon':
+    case 'auction_started':
+    case 'auto_bid_exhausted':
     case 'auction_lost':
     case 'auction_no_winner':
       final auctionId = _asInt(data['auction_id']);

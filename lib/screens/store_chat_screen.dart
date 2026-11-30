@@ -5,6 +5,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:marketplace_app/widgets/app_network_image.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
+import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import '../config/api_config.dart';
 import '../models/chat.dart';
@@ -17,6 +18,7 @@ import '../services/item_service.dart';
 import '../services/notification_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/formatters.dart';
+import '../widgets/chat/chat_extras.dart';
 import '../widgets/report_bottom_sheet.dart';
 import 'product_details_screen.dart';
 
@@ -55,16 +57,41 @@ class StoreChatScreen extends StatefulWidget {
   State<StoreChatScreen> createState() => _StoreChatScreenState();
 }
 
-class _StoreChatScreenState extends State<StoreChatScreen> {
+class _StoreChatScreenState extends State<StoreChatScreen>
+    with WidgetsBindingObserver {
   final _service = ChatService();
   final _controller = TextEditingController();
   final _scrollController = ScrollController();
 
   WebSocketChannel? _channel;
   StreamSubscription? _subscription;
+
+  /// «متصل» بعد رسالة `connected` من الخادم، لا لحظة فتح المقبس.
   bool _isConnected = false;
+
+  /// المقبس مفتوح أو قيد الفتح.
+  bool _socketLive = false;
+
+  /// اتصلنا مرة على الأقل: كل اتصال بعدها يجلب ما فات أثناء الانقطاع.
+  bool _everConnected = false;
   Timer? _reconnectTimer;
+  Timer? _heartbeat;
   int _reconnectAttempts = 0;
+
+  /// التطبيق في الواجهة: الرسائل الواصلة تُعدّ مقروءة، والمقبس مفتوح.
+  /// في الخلفية يُغلق المقبس فيصل الإشعار بدل أن يظن الخادم أنك تقرأ.
+  bool _foreground = true;
+
+  /// أول رسالة لم تُقرأ عند الفتح — يُرسم فوقها فاصل «رسائل جديدة».
+  int? _firstUnreadId;
+
+  /// الرسالة التي أردّ عليها، أو التي أعدّلها.
+  ChatMessage? _replyTo;
+  ChatMessage? _editing;
+
+  /// الفقاعات المعلّقة: إن لم يؤكدها الخادم خلال هذه المدة تصير «لم تُرسل».
+  static const _confirmTimeout = Duration(seconds: 10);
+  final Map<String, Timer> _pendingTimers = {};
 
   final List<ChatMessage> _messages = [];
   bool _loading = true;
@@ -115,11 +142,45 @@ class _StoreChatScreenState extends State<StoreChatScreen> {
     _myId = context.read<AuthProvider>().user?.id;
     _controller.addListener(_onTextChanged);
     _scrollController.addListener(_onScroll);
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _init());
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final chatId = _chatId;
+    if (chatId == null) return;
+    if (state == AppLifecycleState.resumed) {
+      if (_foreground) return;
+      _foreground = true;
+      // ما وصل أثناء الغياب، ثم الاتصال من جديد (وهو يعلّم المقروء).
+      _connectWebSocket(chatId, _accessToken ?? '');
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      if (!_foreground) return;
+      _foreground = false;
+      _closeSocket();
+    }
+  }
+
+  void _closeSocket() {
+    _reconnectTimer?.cancel();
+    _heartbeat?.cancel();
+    _subscription?.cancel();
+    _subscription = null;
+    _channel?.sink.close();
+    _channel = null;
+    _socketLive = false;
+    if (mounted) setState(() => _isConnected = false);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _heartbeat?.cancel();
+    for (final t in _pendingTimers.values) {
+      t.cancel();
+    }
     _reconnectTimer?.cancel();
     _typingDebounce?.cancel();
     _otherTypingTimeout?.cancel();
@@ -305,34 +366,93 @@ class _StoreChatScreenState extends State<StoreChatScreen> {
       _messages
         ..clear()
         ..addAll(full?.messages ?? []);
+      _firstUnreadId = _messages
+          .where((m) => m.senderId != _myId && m.senderId != null && !m.isRead)
+          .map((m) => m.id)
+          .firstOrNull;
     });
     _scrollToBottom();
     _connectWebSocket(chatId, token);
   }
 
-  void _connectWebSocket(int chatId, String accessToken) {
+  /// بعد عودة الاتصال: ما وصل أثناء الانقطاع يُدمج بالمعروض، بلا تكرار،
+  /// وتبقى الفقاعات المعلّقة والفاشلة في آخره.
+  Future<void> _resync() async {
+    final chatId = _chatId;
+    if (chatId == null) return;
+    final full =
+        await _service.fetchChat(accessToken: _accessToken ?? '', chatId: chatId);
+    if (!mounted || full == null) return;
+    setState(() {
+      final local = _messages.where((m) => m.isPending || m.isFailed).toList();
+      final fresh = {for (final m in full.messages) m.id: m};
+      final earliest = full.messages.isEmpty ? null : full.messages.first.createdAt;
+      final kept = _messages.where((m) =>
+          !m.isPending &&
+          !m.isFailed &&
+          !fresh.containsKey(m.id) &&
+          (earliest == null || m.createdAt.isBefore(earliest)));
+      _messages
+        ..clear()
+        ..addAll(kept)
+        ..addAll(full.messages)
+        ..addAll(local.where((m) => !full.messages.any(
+            (f) => f.senderId == _myId && f.content == m.content && m.isPending)));
+      _otherOnline = full.otherUserOnline;
+      _conversation = full;
+      _canMessage = full.canMessage;
+    });
+    _scrollToBottom();
+  }
+
+  Future<void> _connectWebSocket(int chatId, String accessToken) async {
+    if (!_foreground) return;
+    _subscription?.cancel();
+    _channel?.sink.close();
+    // A token that may have expired while the screen sat open is renewed first.
+    final token = await ApiClient.instance.freshAccessToken() ?? accessToken;
+    if (!mounted || !_foreground) return;
+    _accessToken = token;
     try {
-      final url =
-          Uri.parse(ApiConfig.wsUrl('/ws/chat/$chatId/?token=$accessToken'));
-      _channel = WebSocketChannel.connect(url);
+      // The token in a header, not in the address, where access logs keep it.
+      final url = Uri.parse(ApiConfig.wsUrl('/ws/chat/$chatId/'));
+      _channel = IOWebSocketChannel.connect(
+        url,
+        headers: {'Authorization': 'Bearer $token'},
+      );
+      _socketLive = true;
 
       _subscription = _channel!.stream.listen(
         _handleMessage,
-        onError: (_) {
-          if (mounted) setState(() => _isConnected = false);
-          _scheduleReconnect(chatId, accessToken);
-        },
-        onDone: () {
-          if (mounted) setState(() => _isConnected = false);
-          _scheduleReconnect(chatId, accessToken);
-        },
+        onError: (_) => _onSocketClosed(chatId, token),
+        onDone: () => _onSocketClosed(chatId, token),
       );
-
-      _reconnectAttempts = 0;
-      setState(() => _isConnected = true);
     } catch (_) {
-      _scheduleReconnect(chatId, accessToken);
+      _socketLive = false;
+      _scheduleReconnect(chatId, token);
     }
+  }
+
+  void _onSocketClosed(int chatId, String token) {
+    _socketLive = false;
+    _heartbeat?.cancel();
+    if (mounted) setState(() => _isConnected = false);
+    if (_foreground) _scheduleReconnect(chatId, token);
+  }
+
+  void _onConnected() {
+    final reconnected = _everConnected;
+    _everConnected = true;
+    _reconnectAttempts = 0;
+    setState(() => _isConnected = true);
+    // The server counts this phone as reading the chat while it pings.
+    _heartbeat?.cancel();
+    _heartbeat = Timer.periodic(const Duration(seconds: 30), (_) {
+      try {
+        _channel?.sink.add(jsonEncode({'type': 'ping'}));
+      } catch (_) {}
+    });
+    if (reconnected) _resync();
   }
 
   /// A dropped connection is common on mobile networks — without this the
@@ -345,37 +465,81 @@ class _StoreChatScreenState extends State<StoreChatScreen> {
     _reconnectAttempts++;
     final delaySeconds = [2, 4, 8, 16, 30][
         (_reconnectAttempts - 1).clamp(0, 4)];
-    _reconnectTimer = Timer(Duration(seconds: delaySeconds), () async {
-      if (!mounted || _isConnected) return;
+    _reconnectTimer = Timer(Duration(seconds: delaySeconds), () {
       // الرمز الذي فُتحت به المحادثة ينتهي بعد نصف ساعة، والخادم يرفض
-      // اتصالاً برمز منتهٍ — فيُطلب رمز صالح قبل كل إعادة.
-      final token = await ApiClient.instance.freshAccessToken() ?? accessToken;
-      if (!mounted || _isConnected) return;
-      _accessToken = token;
-      _connectWebSocket(chatId, token);
+      // اتصالاً برمز منتهٍ — _connectWebSocket يطلب رمزاً صالحاً أولاً.
+      if (!mounted || _socketLive || !_foreground) return;
+      _connectWebSocket(chatId, accessToken);
     });
   }
 
   void _handleMessage(dynamic raw) {
     try {
       final data = jsonDecode(raw as String) as Map<String, dynamic>;
-      if (data['type'] == 'message') {
-        final message = ChatMessage.fromWsEvent(data);
+      if (data['type'] == 'connected') {
+        _onConnected();
+      } else if (data['type'] == 'message') {
+        final message = ChatMessage.fromWsEvent(data, myId: _myId);
+        // Already shown (the REST reply to a resend, or a resync).
+        if (_messages.any((m) => m.id == message.id)) return;
         setState(() {
           // إن كانت هذه رسالتي أنا، فهي صدى لرسالة أُدرجت محلياً فوراً عند
-          // الإرسال (انظر _send) — نستبدل أقدم فقاعة "معلّقة" بدل إضافة نسخة
-          // مكرّرة. غير المطابقة (لا توجد فقاعة معلّقة، مثلاً بعد إعادة
-          // اتصال) تُضاف كالعادة.
-          final pendingIdx = message.senderId == _myId
-              ? _messages.indexWhere((m) => m.isPending && m.senderId == _myId)
-              : -1;
+          // الإرسال (انظر _send) — نستبدل فقاعتها المعلّقة (بمعرّفها إن عاد،
+          // وإلا أقدم معلّقة) بدل إضافة نسخة مكرّرة.
+          var pendingIdx = -1;
+          if (message.senderId == _myId) {
+            final cid = message.clientId;
+            pendingIdx = cid != null
+                ? _messages.indexWhere((m) => m.clientId == cid)
+                : -1;
+            if (pendingIdx == -1) {
+              pendingIdx = _messages.indexWhere(
+                  (m) => (m.isPending || m.isFailed) && m.senderId == _myId);
+            }
+          }
           if (pendingIdx != -1) {
+            final cid = _messages[pendingIdx].clientId;
+            if (cid != null) _pendingTimers.remove(cid)?.cancel();
             _messages[pendingIdx] = message;
           } else {
             _messages.add(message);
           }
         });
+        // Read where it lands: the other side's ticks turn, and the chat
+        // does not come back unread after leaving it.
+        if (message.senderId != _myId && _foreground) {
+          try {
+            _channel?.sink.add(jsonEncode({'type': 'read'}));
+          } catch (_) {}
+        }
         _scrollToBottom();
+      } else if (data['type'] == 'offer_updated') {
+        final id = data['message_id'] as int?;
+        final idx = _messages.indexWhere((m) => m.id == id);
+        if (idx != -1) {
+          setState(() => _messages[idx] = _messages[idx].copyWith(
+                offerStatus: data['offer_status'] as String?,
+                offerExpiresAt:
+                    DateTime.tryParse('${data['offer_expires_at'] ?? ''}'),
+              ));
+        }
+      } else if (data['type'] == 'message_edited') {
+        final id = data['message_id'] as int?;
+        final idx = _messages.indexWhere((m) => m.id == id);
+        if (idx != -1) {
+          setState(() => _messages[idx] = _messages[idx].copyWith(
+                content: data['content'] as String?,
+                editedAt: DateTime.tryParse('${data['edited_at'] ?? ''}') ??
+                    DateTime.now(),
+              ));
+        }
+      } else if (data['type'] == 'message_deleted') {
+        final id = data['message_id'] as int?;
+        final idx = _messages.indexWhere((m) => m.id == id);
+        if (idx != -1) {
+          setState(() => _messages[idx] = _messages[idx].copyWith(
+              content: '', isDeletedForEveryone: true, clearAttachment: true));
+        }
       } else if (data['type'] == 'blocked') {
         // لم تُحفظ: تُزال الفقاعة المعلّقة ويُغلق حقل الكتابة.
         setState(() {
@@ -425,7 +589,12 @@ class _StoreChatScreenState extends State<StoreChatScreen> {
 
   Future<void> _send() async {
     final text = _controller.text.trim();
-    if (text.isEmpty || _sending || !_isConnected || _channel == null) return;
+    if (text.isEmpty || _sending) return;
+    if (_editing != null) {
+      await _saveEdit(text);
+      return;
+    }
+    final replyTo = _replyTo;
 
     // صدى محلي فوري: بدون هذا، كانت رسالتي لا تظهر عندي إلا بعد رحلة كاملة
     // (أنا → الخادم → بثّ إلى المجموعة → عودة إلى اتصالي أنا)، بينما الطرف
@@ -433,25 +602,158 @@ class _StoreChatScreenState extends State<StoreChatScreen> {
     // تُستبدل هذه الفقاعة المؤقتة بالرسالة الفعلية فور وصول صداها (انظر
     // _handleMessage)، فتتحوّل أيقونة الساعة إلى علامة إرسال/قراءة حقيقية.
     final pendingId = -DateTime.now().microsecondsSinceEpoch;
-    final optimistic =
-        ChatMessage.pending(id: pendingId, senderId: _myId, content: text);
+    final clientId = 'c$pendingId';
+    final optimistic = ChatMessage.pending(
+      id: pendingId,
+      senderId: _myId,
+      content: text,
+      clientId: clientId,
+      replyTo: replyTo == null ? null : ChatReplyRef.of(replyTo),
+    );
 
-    setState(() => _messages.add(optimistic));
+    setState(() {
+      _messages.add(optimistic);
+      _replyTo = null;
+    });
     _scrollToBottom();
     _controller.clear();
+    await _deliver(optimistic, replyTo?.id);
+  }
 
-    setState(() => _sending = true);
-    try {
-      _channel!.sink.add(jsonEncode({'type': 'message', 'message': text}));
-    } catch (_) {
-      if (mounted) {
-        setState(() => _messages.removeWhere((m) => m.id == pendingId));
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تعذّر إرسال الرسالة')),
-        );
+  /// يوصل فقاعة معلّقة: عبر الاتصال المباشر إن كان قائماً، وإلا عبر REST.
+  /// ما لم يؤكده الخادم خلال [_confirmTimeout] يصير «لم تُرسل».
+  Future<void> _deliver(ChatMessage pending, int? replyToId) async {
+    final clientId = pending.clientId!;
+    if (_isConnected && _channel != null) {
+      try {
+        _channel!.sink.add(jsonEncode({
+          'type': 'message',
+          'message': pending.content,
+          'client_id': clientId,
+          'reply_to': ?replyToId,
+        }));
+        _pendingTimers[clientId]?.cancel();
+        _pendingTimers[clientId] = Timer(_confirmTimeout, () {
+          _pendingTimers.remove(clientId);
+          _markFailed(clientId);
+        });
+        return;
+      } catch (_) {
+        // The socket is gone: fall through to REST.
       }
-    } finally {
-      if (mounted) setState(() => _sending = false);
+    }
+    final chatId = _chatId;
+    if (chatId == null) return _markFailed(clientId);
+    final result = await _service.sendTextMessage(
+      chatId: chatId,
+      content: pending.content,
+      replyToId: replyToId,
+    );
+    if (!mounted) return;
+    final sent = result.sent;
+    if (!result.success || sent == null) {
+      _markFailed(clientId);
+      if (result.message.isNotEmpty) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(result.message)));
+      }
+      return;
+    }
+    setState(() {
+      final idx = _messages.indexWhere((m) => m.clientId == clientId);
+      final already = _messages.any((m) => m.id == sent.id);
+      if (idx != -1) {
+        if (already) {
+          _messages.removeAt(idx);
+        } else {
+          _messages[idx] = sent;
+        }
+      } else if (!already) {
+        _messages.add(sent);
+      }
+    });
+  }
+
+  void _markFailed(String clientId) {
+    if (!mounted) return;
+    final idx = _messages.indexWhere((m) => m.clientId == clientId && m.isPending);
+    if (idx == -1) return;
+    setState(() => _messages[idx] =
+        _messages[idx].copyWith(isPending: false, isFailed: true));
+  }
+
+  Future<void> _retry(ChatMessage failed) async {
+    final idx = _messages.indexWhere((m) => m.clientId == failed.clientId);
+    if (idx == -1) return;
+    final again = failed.copyWith(isPending: true, isFailed: false);
+    setState(() => _messages[idx] = again);
+    await _deliver(again, failed.replyTo?.id);
+  }
+
+  Future<void> _saveEdit(String text) async {
+    final editing = _editing!;
+    if (text == editing.content) {
+      setState(() => _editing = null);
+      _controller.clear();
+      return;
+    }
+    setState(() => _sending = true);
+    final result =
+        await _service.editMessage(messageId: editing.id, content: text);
+    if (!mounted) return;
+    setState(() {
+      _sending = false;
+      if (result.success) {
+        final idx = _messages.indexWhere((m) => m.id == editing.id);
+        if (idx != -1) {
+          _messages[idx] =
+              _messages[idx].copyWith(content: text, editedAt: DateTime.now());
+        }
+        _editing = null;
+        _controller.clear();
+      }
+    });
+    if (!result.success) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(result.message)));
+    }
+  }
+
+  Future<void> _pickQuickReply() async {
+    final reply = await showQuickRepliesSheet(context, asSeller: _iAmSeller);
+    if (reply == null || !mounted) return;
+    _controller.text = reply;
+    _controller.selection =
+        TextSelection.collapsed(offset: _controller.text.length);
+  }
+
+  /// أنا البائع في هذه المحادثة: صاحب المنتج، أو صاحب المتجر.
+  bool get _iAmSeller =>
+      (_item != null && _item!.owner.id == _myId) ||
+      (_conversation?.isOwnStore ?? false);
+
+  String _quoteName(ChatReplyRef r) =>
+      r.senderId != null && r.senderId == _myId ? 'أنت' : (r.senderName.isEmpty ? _title : r.senderName);
+
+  Future<void> _counterOffer(ChatMessage m) async {
+    final amount =
+        await showCounterOfferDialog(context, buyerOffer: m.offerAmount ?? 0);
+    if (amount == null || !mounted) return;
+    setState(() => _respondingToOffer.add(m.id));
+    final result = await _service.counterOffer(messageId: m.id, amount: amount);
+    if (!mounted) return;
+    setState(() {
+      _respondingToOffer.remove(m.id);
+      if (result.success) {
+        final idx = _messages.indexWhere((msg) => msg.id == m.id);
+        if (idx != -1) {
+          _messages[idx] = _messages[idx].copyWith(offerStatus: 'countered');
+        }
+      }
+    });
+    if (!result.success) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(result.message), backgroundColor: AppColors.error));
     }
   }
 
@@ -495,6 +797,9 @@ class _StoreChatScreenState extends State<StoreChatScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(result.message.isEmpty ? 'تعذّر إرسال الصورة' : result.message)),
       );
+    } else if (!_isConnected) {
+      // No socket to echo it back: read it from the server.
+      _resync();
     }
   }
 
@@ -689,6 +994,18 @@ class _StoreChatScreenState extends State<StoreChatScreen> {
                             fontSize: 11.5,
                             color: AppColors.primary,
                             fontWeight: FontWeight.w600),
+                      )
+                    else if (_otherOnline && !_isSupportChat)
+                      const Text(
+                        'متصل الآن',
+                        style: TextStyle(fontSize: 11.5, color: AppColors.success),
+                      )
+                    else if (_conversation?.otherUserLastSeen != null &&
+                        !_isSupportChat)
+                      Text(
+                        lastSeenText(_conversation!.otherUserLastSeen!),
+                        style: const TextStyle(
+                            fontSize: 11.5, color: AppColors.onSurfaceVariant),
                       ),
                   ],
                 ),
@@ -784,6 +1101,7 @@ class _StoreChatScreenState extends State<StoreChatScreen> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             if (showDateSeparator) _dateSeparator(m.createdAt),
+                            if (m.id == _firstUnreadId) const UnreadDivider(),
                             _bubble(m, isMine),
                           ],
                         );
@@ -832,6 +1150,7 @@ class _StoreChatScreenState extends State<StoreChatScreen> {
 
   Widget _bubble(ChatMessage m, bool isMine) {
     if (m.isOffer) return _offerCard(m, isMine);
+    if (m.isDeletedForEveryone) return _deletedBubble(m, isMine);
     final hasImage = m.attachmentUrl != null;
     // "الخاصة بي" على اليمين والطرف الآخر على اليسار (كما في واتساب/تيليجرام)
     // — هذه هي القناعة السائدة حتى في الواجهات العربية، بعكس ما كان مطبّقاً
@@ -841,8 +1160,10 @@ class _StoreChatScreenState extends State<StoreChatScreen> {
       key: ValueKey(m.id),
       alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
       child: GestureDetector(
-        onLongPress:
-            (isMine && !m.isPending) ? () => _showMessageActions(m) : null,
+        onTap: m.isFailed ? () => _retry(m) : null,
+        onLongPress: (m.isPending || m.isFailed || m.senderId == null)
+            ? null
+            : () => _showMessageActions(m, isMine),
         child: Container(
         margin: const EdgeInsets.only(bottom: 8),
         padding: hasImage
@@ -874,6 +1195,12 @@ class _StoreChatScreenState extends State<StoreChatScreen> {
           crossAxisAlignment: CrossAxisAlignment.end,
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (m.replyTo != null)
+              ChatQuote(
+                reply: m.replyTo!,
+                nameOf: _quoteName,
+                onPrimary: isMine,
+              ),
             if (hasImage)
               Container(
                 padding: const EdgeInsets.all(6),
@@ -921,10 +1248,26 @@ class _StoreChatScreenState extends State<StoreChatScreen> {
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
+                  if (m.editedAt != null)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4),
+                      child: Text(
+                        'معدّلة',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontStyle: FontStyle.italic,
+                          color: (isMine
+                                  ? AppColors.onPrimary
+                                  : AppColors.onSurfaceVariant)
+                              .withValues(alpha: 0.7),
+                        ),
+                      ),
+                    ),
                   Text(
-                    shortTime(m.createdAt),
+                    m.isFailed ? 'لم تُرسل — اضغط لإعادة الإرسال' : shortTime(m.createdAt),
                     style: TextStyle(
                       fontSize: 10.5,
+                      fontWeight: m.isFailed ? FontWeight.bold : null,
                       color: (isMine
                               ? AppColors.onPrimary
                               : AppColors.onSurfaceVariant)
@@ -934,12 +1277,14 @@ class _StoreChatScreenState extends State<StoreChatScreen> {
                   if (isMine) ...[
                     const SizedBox(width: 4),
                     Icon(
-                      m.isPending
-                          ? Icons.access_time
-                          : (m.isRead ? Icons.done_all : Icons.done),
+                      m.isFailed
+                          ? Icons.error_outline
+                          : m.isPending
+                              ? Icons.access_time
+                              : (m.isRead ? Icons.done_all : Icons.done),
                       size: 14,
                       color: AppColors.onPrimary.withValues(
-                          alpha: m.isPending ? 0.5 : (m.isRead ? 1 : 0.65)),
+                          alpha: m.isPending ? 0.5 : (m.isRead || m.isFailed ? 1 : 0.65)),
                     ),
                   ],
                 ],
@@ -952,52 +1297,149 @@ class _StoreChatScreenState extends State<StoreChatScreen> {
     );
   }
 
-  Future<void> _showMessageActions(ChatMessage m) async {
+  Widget _deletedBubble(ChatMessage m, bool isMine) {
+    return Align(
+      key: ValueKey(m.id),
+      alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          border: Border.all(color: AppColors.outlineVariant),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.block, size: 14, color: AppColors.onSurfaceVariant),
+            const SizedBox(width: 6),
+            const Text('حُذفت هذه الرسالة',
+                style: TextStyle(
+                    fontSize: 13,
+                    fontStyle: FontStyle.italic,
+                    color: AppColors.onSurfaceVariant)),
+            const SizedBox(width: 8),
+            Text(shortTime(m.createdAt),
+                style: const TextStyle(
+                    fontSize: 10.5, color: AppColors.onSurfaceVariant)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showMessageActions(ChatMessage m, bool isMine) async {
+    final canEditNow = isMine &&
+        m.canEdit &&
+        DateTime.now().difference(m.createdAt) < const Duration(minutes: 15);
+    final canDeleteForAll = isMine &&
+        m.canDeleteForEveryone &&
+        DateTime.now().difference(m.createdAt) < const Duration(minutes: 60);
     final action = await showModalBottomSheet<String>(
       context: context,
-      builder: (_) => SafeArea(
-        child: Wrap(
-          children: [
-            ListTile(
-              leading: const Icon(Icons.delete_outline, color: AppColors.error),
-              title: const Text('حذف الرسالة', style: TextStyle(color: AppColors.error)),
-              onTap: () => Navigator.pop(context, 'delete'),
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: SafeArea(
+          child: Wrap(
+            children: [
+              if (_canMessage)
+                ListTile(
+                  leading: const Icon(Icons.reply),
+                  title: const Text('ردّ'),
+                  onTap: () => Navigator.pop(ctx, 'reply'),
+                ),
+              if (canEditNow && _canMessage)
+                ListTile(
+                  leading: const Icon(Icons.edit_outlined),
+                  title: const Text('تعديل'),
+                  onTap: () => Navigator.pop(ctx, 'edit'),
+                ),
+              if (canDeleteForAll)
+                ListTile(
+                  leading: const Icon(Icons.delete_forever_outlined,
+                      color: AppColors.error),
+                  title: const Text('حذف للجميع',
+                      style: TextStyle(color: AppColors.error)),
+                  onTap: () => Navigator.pop(ctx, 'delete_all'),
+                ),
+              if (isMine)
+                ListTile(
+                  leading:
+                      const Icon(Icons.delete_outline, color: AppColors.error),
+                  title: const Text('حذف لي فقط',
+                      style: TextStyle(color: AppColors.error)),
+                  onTap: () => Navigator.pop(ctx, 'delete'),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case 'reply':
+        setState(() {
+          _replyTo = m;
+          _editing = null;
+        });
+      case 'edit':
+        setState(() {
+          _editing = m;
+          _replyTo = null;
+          _controller.text = m.content;
+          _controller.selection =
+              TextSelection.collapsed(offset: _controller.text.length);
+        });
+      case 'delete_all':
+        _deleteMessage(m, forEveryone: true);
+      case 'delete':
+        _deleteMessage(m);
+    }
+  }
+
+  Future<void> _deleteMessage(ChatMessage m, {bool forEveryone = false}) async {
+    if (_accessToken == null) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (_) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: Text(forEveryone ? 'حذف للجميع' : 'حذف لي فقط'),
+          content: Text(forEveryone
+              ? 'ستُحذف الرسالة من محادثتك ومحادثة الطرف الآخر.'
+              : 'ستختفي الرسالة من محادثتك فقط، وتبقى عند الطرف الآخر.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('تراجع'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('حذف', style: TextStyle(color: AppColors.error)),
             ),
           ],
         ),
       ),
     );
-    if (action == 'delete' && mounted) _deleteMessage(m);
-  }
-
-  Future<void> _deleteMessage(ChatMessage m) async {
-    if (_accessToken == null) return;
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('حذف الرسالة'),
-        content: const Text('سيتم حذف هذه الرسالة من محادثتك. هل أنت متأكد؟'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('تراجع'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('حذف', style: TextStyle(color: AppColors.error)),
-          ),
-        ],
-      ),
-    );
     if (confirm != true || !mounted) return;
 
     final messenger = ScaffoldMessenger.of(context);
-    final result =
-        await _service.deleteMessage(accessToken: _accessToken!, messageId: m.id);
+    final result = await _service.deleteMessage(
+        accessToken: _accessToken!, messageId: m.id, forEveryone: forEveryone);
 
     if (!mounted) return;
     if (result.success) {
-      setState(() => _messages.removeWhere((msg) => msg.id == m.id));
+      setState(() {
+        if (forEveryone) {
+          final idx = _messages.indexWhere((msg) => msg.id == m.id);
+          if (idx != -1) {
+            _messages[idx] = _messages[idx].copyWith(
+                content: '', isDeletedForEveryone: true, clearAttachment: true);
+          }
+        } else {
+          _messages.removeWhere((msg) => msg.id == m.id);
+        }
+      });
     } else {
       messenger.showSnackBar(
         SnackBar(
@@ -1009,12 +1451,27 @@ class _StoreChatScreenState extends State<StoreChatScreen> {
   }
 
   Widget _offerCard(ChatMessage m, bool isMine) {
-    final statusInfo = switch (m.offerStatus) {
-      'accepted' => (label: 'مقبول', color: AppColors.success),
-      'rejected' => (label: 'مرفوض', color: AppColors.error),
-      _ => (label: 'بانتظار الرد', color: AppColors.tertiary),
-    };
-    final canRespond = !isMine && m.offerStatus == 'pending';
+    final expired = m.offerStatus == 'expired' ||
+        ((m.offerStatus == 'pending' || m.offerStatus == 'accepted') &&
+            m.offerExpired &&
+            !m.isRedeemed);
+    final statusInfo = expired
+        ? (label: 'انتهت مدته', color: AppColors.onSurfaceVariant)
+        : switch (m.offerStatus) {
+            'accepted' => (label: 'مقبول', color: AppColors.success),
+            'rejected' => (label: 'مرفوض', color: AppColors.error),
+            'countered' => (label: 'ردّ البائع بعرض', color: AppColors.tertiary),
+            _ => (label: 'بانتظار الرد', color: AppColors.tertiary),
+          };
+    // The side that did not make the offer answers it.
+    final canRespond = !isMine && m.offerStatus == 'pending' && !expired;
+    final canCounter = canRespond && !m.isCounterOffer && _iAmSeller;
+    // The buyer uses an accepted price: their own offer, or the seller's counter.
+    final iAmBuyerOfIt = m.isCounterOffer ? !isMine : isMine;
+    final clock = (m.offerStatus == 'pending' || m.offerStatus == 'accepted') &&
+            !m.isRedeemed
+        ? offerClockText(m)
+        : null;
     final responding = _respondingToOffer.contains(m.id);
 
     return Align(
@@ -1039,8 +1496,8 @@ class _StoreChatScreenState extends State<StoreChatScreen> {
                 Icon(Icons.local_offer_outlined,
                     size: 15, color: AppColors.tertiary),
                 const SizedBox(width: 6),
-                const Text('عرض سعر',
-                    style: TextStyle(
+                Text(m.isCounterOffer ? 'عرض مضاد من البائع' : 'عرض سعر',
+                    style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
                         color: AppColors.tertiary)),
@@ -1105,6 +1562,33 @@ class _StoreChatScreenState extends State<StoreChatScreen> {
                 ),
               ],
             ),
+            if (clock != null && !expired)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Row(
+                  children: [
+                    const Icon(Icons.schedule,
+                        size: 13, color: AppColors.onSurfaceVariant),
+                    const SizedBox(width: 4),
+                    Text(clock,
+                        style: const TextStyle(
+                            fontSize: 11, color: AppColors.onSurfaceVariant)),
+                  ],
+                ),
+              ),
+            if (canCounter) ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: responding ? null : () => _counterOffer(m),
+                icon: const Icon(Icons.swap_horiz, size: 16),
+                label: const Text('عرض مضاد'),
+                style: OutlinedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+            ],
             if (canRespond) ...[
               const SizedBox(height: 10),
               Row(
@@ -1147,7 +1631,10 @@ class _StoreChatScreenState extends State<StoreChatScreen> {
                 ],
               ),
             ],
-            if (isMine && m.offerStatus == 'accepted' && !m.isRedeemed) ...[
+            if (iAmBuyerOfIt &&
+                m.offerStatus == 'accepted' &&
+                !m.isRedeemed &&
+                !expired) ...[
               const SizedBox(height: 10),
               SizedBox(
                 width: double.infinity,
@@ -1191,6 +1678,31 @@ class _StoreChatScreenState extends State<StoreChatScreen> {
   }
 
   Widget _inputBar() {
+    final banner = _editing != null
+        ? ChatComposerBanner(
+            icon: Icons.edit_outlined,
+            title: 'تعديل الرسالة',
+            text: _editing!.content,
+            onClose: () => setState(() {
+              _editing = null;
+              _controller.clear();
+            }),
+          )
+        : _replyTo != null
+            ? ChatComposerBanner(
+                icon: Icons.reply,
+                title: 'ردّ على ${_quoteName(ChatReplyRef.of(_replyTo!))}',
+                text: ChatReplyRef.of(_replyTo!).preview,
+                onClose: () => setState(() => _replyTo = null),
+              )
+            : null;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [?banner, _composer()],
+    );
+  }
+
+  Widget _composer() {
     final outlineFaint = AppColors.outline.withValues(alpha: 0.3);
     return SafeArea(
       child: Container(
@@ -1202,6 +1714,12 @@ class _StoreChatScreenState extends State<StoreChatScreen> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
+            if (!_isSupportChat)
+              IconButton(
+                onPressed: _pickQuickReply,
+                tooltip: 'ردود سريعة',
+                icon: const Icon(Icons.bolt_outlined, color: AppColors.primary),
+              ),
             Expanded(
               child: TextField(
                 controller: _controller,
@@ -1210,7 +1728,8 @@ class _StoreChatScreenState extends State<StoreChatScreen> {
                 maxLines: 4,
                 textInputAction: TextInputAction.send,
                 decoration: InputDecoration(
-                  hintText: _isConnected ? 'اكتب رسالة...' : 'جارٍ الاتصال...',
+                  // Sending works without the live connection too (REST).
+                  hintText: 'اكتب رسالة...',
                   filled: false,
                   isDense: true,
                   contentPadding:
@@ -1260,7 +1779,7 @@ class _StoreChatScreenState extends State<StoreChatScreen> {
                         child: CircularProgressIndicator(
                             strokeWidth: 2, color: AppColors.onPrimary),
                       )
-                    : const Icon(Icons.send,
+                    : Icon(_editing != null ? Icons.check : Icons.send,
                         color: AppColors.onPrimary, size: 20),
               ),
             ),

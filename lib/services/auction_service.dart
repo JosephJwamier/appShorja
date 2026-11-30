@@ -25,8 +25,9 @@ class AuctionService {
       queryParams['ends_before'] = endsBefore.toUtc().toIso8601String();
     }
 
-    final response = await _client
-        .get('/auctions/?${Uri(queryParameters: queryParams).query}');
+    final response = await _client.get(
+      '/auctions/?${Uri(queryParameters: queryParams).query}',
+    );
 
     if (response.statusCode == 200) {
       final data = jsonDecode(response.body) as Map<String, dynamic>;
@@ -60,9 +61,7 @@ class AuctionService {
     throw Exception('فشل جلب مزادات المتجر');
   }
 
-  Future<List<Auction>> fetchMyAuctions({
-    required String accessToken,
-  }) async {
+  Future<List<Auction>> fetchMyAuctions({required String accessToken}) async {
     final response = await _client.get('/auctions/my_auctions/');
 
     if (response.statusCode == 200) {
@@ -76,7 +75,7 @@ class AuctionService {
     }
   }
 
-  Future<({bool success, String message})> placeBid({
+  Future<BidOutcome> placeBid({
     required String accessToken,
     required int auctionId,
     required double amount,
@@ -85,14 +84,50 @@ class AuctionService {
       '/auctions/$auctionId/place_bid/',
       body: {'amount': amount},
     );
+    return BidOutcome.fromResponse(
+      response.body,
+      fallback: 'فشلت المزايدة',
+      okFallback: 'تمت المزايدة',
+    );
+  }
 
+  /// POST /api/auctions/{id}/auto-bid/ — المنصّة تزايد عنه حتى [maxAmount].
+  Future<BidOutcome> setAutoBid({
+    required int auctionId,
+    required double maxAmount,
+  }) async {
+    final response = await _client.post(
+      '/auctions/$auctionId/auto-bid/',
+      body: {'max_amount': maxAmount},
+    );
+    return BidOutcome.fromResponse(
+      response.body,
+      fallback: 'تعذّر ضبط المزايدة التلقائية',
+      okFallback: 'فُعّلت المزايدة التلقائية',
+    );
+  }
+
+  /// DELETE /api/auctions/{id}/auto-bid/ — المزايدات التي تمّت تبقى.
+  Future<bool> cancelAutoBid({required int auctionId}) async {
+    final response = await _client.delete('/auctions/$auctionId/auto-bid/');
+    return response.statusCode == 200;
+  }
+
+  /// «ذكّرني» على مزاد قادم: [on] يطلبه، و`false` يلغيه.
+  Future<({bool success, String message})> setReminder({
+    required int auctionId,
+    required bool on,
+  }) async {
+    final path = '/auctions/$auctionId/remind-me/';
+    final response = on ? await _client.post(path) : await _client.delete(path);
     try {
       final data = jsonDecode(response.body) as Map<String, dynamic>;
-      final success = data['success'] as bool? ?? false;
-      final message =
-          data['message'] as String? ??
-          (success ? 'تمت المزايدة' : 'فشلت المزايدة');
-      return (success: success, message: message);
+      final success =
+          response.statusCode == 200 && (data['success'] as bool? ?? false);
+      return (
+        success: success,
+        message: data['message'] as String? ?? (success ? 'تم' : 'تعذّر الطلب'),
+      );
     } catch (_) {
       return (success: false, message: 'استجابة غير متوقّعة من الخادم');
     }
@@ -138,9 +173,10 @@ class AuctionService {
 
     try {
       final data = jsonDecode(response.body) as Map<String, dynamic>;
-      final success = response.statusCode == 200 &&
-          (data['success'] as bool? ?? false);
-      final message = data['message'] as String? ??
+      final success =
+          response.statusCode == 200 && (data['success'] as bool? ?? false);
+      final message =
+          data['message'] as String? ??
           (success ? 'تم إنهاء المزاد مبكراً' : 'فشل إنهاء المزاد');
       return (success: success, message: message);
     } catch (_) {
@@ -157,9 +193,10 @@ class AuctionService {
 
     try {
       final data = jsonDecode(response.body) as Map<String, dynamic>;
-      final success = response.statusCode == 200 &&
-          (data['success'] as bool? ?? false);
-      final message = data['message'] as String? ??
+      final success =
+          response.statusCode == 200 && (data['success'] as bool? ?? false);
+      final message =
+          data['message'] as String? ??
           (success ? 'تم إلغاء المزاد' : 'فشل إلغاء المزاد');
       return (success: success, message: message);
     } catch (_) {
@@ -191,6 +228,57 @@ class AuctionService {
       throw Exception('الجلسة منتهية، سجّل دخولاً من جديد');
     } else {
       throw Exception('فشل جلب المزايدات');
+    }
+  }
+}
+
+/// ردّ المزايدة (يدوية أو تلقائية): الرسالة، وما صار إليه المزاد بعدها —
+/// فقد تجيب عنها مزايدة تلقائية لغيره فيصبح هو الأقل.
+class BidOutcome {
+  final bool success;
+  final String message;
+  final double? currentPrice;
+  final double? minimumNextBid;
+  final bool? isWinning;
+  final double? autoBidMax;
+  final bool autoBidActive;
+
+  const BidOutcome({
+    required this.success,
+    required this.message,
+    this.currentPrice,
+    this.minimumNextBid,
+    this.isWinning,
+    this.autoBidMax,
+    this.autoBidActive = false,
+  });
+
+  factory BidOutcome.fromResponse(
+    String body, {
+    required String fallback,
+    required String okFallback,
+  }) {
+    try {
+      final data = jsonDecode(body) as Map<String, dynamic>;
+      final success = data['success'] as bool? ?? false;
+      final auction = data['auction'] as Map<String, dynamic>?;
+      final auto = data['auto_bid'] as Map<String, dynamic>?;
+      double? num(dynamic v) => v == null ? null : double.tryParse('$v');
+      return BidOutcome(
+        success: success,
+        message:
+            data['message'] as String? ?? (success ? okFallback : fallback),
+        currentPrice: num(auction?['current_price']),
+        minimumNextBid: num(auction?['minimum_next_bid']),
+        isWinning: auction?['is_winning'] as bool?,
+        autoBidMax: num(auto?['max_amount']),
+        autoBidActive: auto?['is_active'] as bool? ?? false,
+      );
+    } catch (_) {
+      return const BidOutcome(
+        success: false,
+        message: 'استجابة غير متوقّعة من الخادم',
+      );
     }
   }
 }

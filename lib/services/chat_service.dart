@@ -254,13 +254,16 @@ class ChatService {
     }
   }
 
-  /// Delete one of the current user's own messages (sender-only, backend
-  /// soft-deletes it as is_deleted_by_sender — see MessageViewSet.destroy).
+  /// Delete one of the current user's own messages. [forEveryone] removes
+  /// it for both sides (within the server's window); otherwise it is hidden
+  /// from this user only — see MessageViewSet.destroy.
   Future<({bool success, String message})> deleteMessage({
     required String accessToken,
     required int messageId,
+    bool forEveryone = false,
   }) async {
-    final response = await _client.delete('/messages/$messageId/');
+    final response = await _client.delete(
+        '/messages/$messageId/${forEveryone ? '?for=everyone' : ''}');
     try {
       final body = jsonDecode(response.body) as Map<String, dynamic>;
       final success = body['success'] as bool? ??
@@ -271,6 +274,71 @@ class ChatService {
       );
     } catch (_) {
       return (success: false, message: 'استجابة غير متوقّعة من الخادم');
+    }
+  }
+
+  /// نصّ عبر REST: حين لا يكون الاتصال المباشر قائماً، أو لإعادة إرسال
+  /// رسالة لم يؤكدها. يُرجع الرسالة كما حفظها الخادم.
+  Future<({bool success, String message, ChatMessage? sent})> sendTextMessage({
+    required int chatId,
+    required String content,
+    int? replyToId,
+  }) async {
+    final response = await _client.post(
+      '/chats/$chatId/send_message/',
+      body: {
+        'content': content,
+        'reply_to': ?replyToId,
+      },
+    );
+    try {
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      final success = response.statusCode == 201 && (body['success'] as bool? ?? true);
+      final data = body['data'];
+      return (
+        success: success,
+        message: body['message'] as String? ?? (success ? '' : 'تعذّر إرسال الرسالة'),
+        sent: success && data is Map<String, dynamic> ? ChatMessage.fromJson(data) : null,
+      );
+    } catch (_) {
+      return (success: false, message: 'تعذّر إرسال الرسالة', sent: null);
+    }
+  }
+
+  /// تعديل رسالة نصية خلال 15 دقيقة من إرسالها.
+  Future<({bool success, String message})> editMessage({
+    required int messageId,
+    required String content,
+  }) async {
+    final response =
+        await _client.patch('/messages/$messageId/', body: {'content': content});
+    return _result(response, 'تعذّر تعديل الرسالة');
+  }
+
+  /// البائع يردّ على عرض المشتري بسعر من عنده.
+  Future<({bool success, String message})> counterOffer({
+    required int messageId,
+    required double amount,
+    String note = '',
+  }) async {
+    final response = await _client.post(
+      '/messages/$messageId/counter_offer/',
+      body: {'offer_amount': amount, if (note.isNotEmpty) 'message': note},
+    );
+    return _result(response, 'تعذّر إرسال العرض المضاد');
+  }
+
+  ({bool success, String message}) _result(http.Response response, String fallback) {
+    try {
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      final success = (body['success'] as bool?) ??
+          (response.statusCode >= 200 && response.statusCode < 300);
+      return (
+        success: success,
+        message: body['message'] as String? ?? (success ? '' : fallback),
+      );
+    } catch (_) {
+      return (success: false, message: fallback);
     }
   }
 

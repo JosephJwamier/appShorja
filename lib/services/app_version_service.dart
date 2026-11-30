@@ -44,11 +44,13 @@ class AppVersionService {
   /// إقلاع؛ والنسخة القديمة ستُلتقط في الإقلاع التالي.
   static const _timeout = Duration(seconds: 4);
 
-  Future<VersionPolicy?> fetchPolicy() async {
+  /// [build] يُرسَل ليعرف الخادم على أي نسخة الناس (صفحة المراقبة في
+  /// الإدارة). رقم البنية وحده، بلا أي شيء يدلّ على الجهاز أو صاحبه.
+  Future<VersionPolicy?> fetchPolicy({int build = 0}) async {
     try {
       final platform = Platform.isIOS ? 'ios' : 'android';
       final response = await ApiClient.instance
-          .get('/app/version/?platform=$platform', auth: false)
+          .get('/app/version/?platform=$platform&build=$build', auth: false)
           .timeout(_timeout);
       if (response.statusCode != 200) return null;
       final body = jsonDecode(response.body);
@@ -71,9 +73,10 @@ class AppVersionService {
 
   /// الجواب الذي تحتاجه شاشة البدء: سياسة الحجب إن كانت تنطبق، وإلا null.
   Future<VersionPolicy?> blockingPolicy() async {
-    final results = await Future.wait([fetchPolicy(), currentBuild()]);
-    final policy = results[0] as VersionPolicy?;
-    final build = results[1] as int;
+    // البنية أولاً ثم السؤال: قراءتها من الجهاز تأخذ أجزاء من الثانية،
+    // والخادم يحتاجها في السؤال نفسه.
+    final build = await currentBuild();
+    final policy = await fetchPolicy(build: build);
     if (policy == null || !policy.blocks(build)) return null;
     return policy;
   }
