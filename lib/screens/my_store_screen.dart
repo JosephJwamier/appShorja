@@ -5,9 +5,11 @@ import 'package:url_launcher/url_launcher.dart';
 import 'dart:async';
 import '../config/deep_link_config.dart';
 import '../models/auction.dart';
+import '../models/product.dart';
 import '../models/representative_request.dart';
 import '../models/store.dart';
 import '../providers/auth_provider.dart';
+import '../providers/ledger_provider.dart';
 import '../providers/store_provider.dart';
 import '../providers/my_items_provider.dart';
 import '../providers/representative_requests_provider.dart';
@@ -16,13 +18,16 @@ import '../services/item_service.dart';
 import '../utils/formatters.dart';
 import '../utils/share_helper.dart';
 import '../theme/app_colors.dart';
+import '../widgets/store/owner_item_sheet.dart';
 import 'ledger/dashboard_tab.dart';
+import 'add_item_screen.dart';
 import 'auction_details_screen.dart';
 import 'create_store_screen.dart';
 import 'edit_auction_screen.dart';
 import 'edit_store_screen.dart';
 import 'manage_coupons_screen.dart';
 import 'product_details_screen.dart';
+import 'store_profile_screen.dart';
 import '../widgets/store/store_badges.dart';
 
 class MyStoreScreen extends StatefulWidget {
@@ -33,6 +38,13 @@ class MyStoreScreen extends StatefulWidget {
 }
 
 class _MyStoreScreenState extends State<MyStoreScreen> {
+  // المزادات هنا لا داخل تبويبها: السحب للتحديث يجلبها مع الباقي، ورقمها
+  // يظهر على التبويب قبل فتحه.
+  final _auctionService = AuctionService();
+  List<Auction> _auctions = [];
+  bool _auctionsLoading = true;
+  String? _auctionsError;
+
   @override
   void initState() {
     super.initState();
@@ -47,24 +59,44 @@ class _MyStoreScreenState extends State<MyStoreScreen> {
     final myItems = Provider.of<MyItemsProvider>(context, listen: false);
     final representatives =
         Provider.of<RepresentativeRequestsProvider>(context, listen: false);
-    await provider.loadMyStore(accessToken: auth.accessToken!);
+    final ledger = Provider.of<LedgerProvider>(context, listen: false);
+    final token = auth.accessToken;
+    if (token == null) return;
+    await provider.loadMyStore(accessToken: token);
+    if (provider.myStore == null) return;
 
-    if (auth.user != null) {
-      await myItems.loadMyItems(
-        accessToken: auth.accessToken!,
-        ownerId: auth.user!.id,
-      );
-      await representatives.loadActiveRepresentatives(
-          accessToken: auth.accessToken!);
-    }
+    // الباقي معاً لا واحداً بعد الآخر: كل تبويب يمتلئ حين يصله جوابه.
+    await Future.wait([
+      if (auth.user != null)
+        myItems.loadMyItems(accessToken: token, ownerId: auth.user!.id),
+      representatives.loadActiveRepresentatives(accessToken: token),
+      _loadAuctions(),
+      ledger.loadDashboard(),
+      ledger.loadContacts(),
+    ]);
   }
 
-  String _formatDate(DateTime dt) {
-    final months = [
-      'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
-      'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر',
-    ];
-    return '${dt.day} ${months[dt.month - 1]} ${dt.year}';
+  Future<void> _loadAuctions() async {
+    final token = context.read<AuthProvider>().accessToken;
+    if (token == null) return;
+    setState(() {
+      _auctionsLoading = _auctions.isEmpty;
+      _auctionsError = null;
+    });
+    try {
+      final list = await _auctionService.fetchMyAuctions(accessToken: token);
+      if (!mounted) return;
+      setState(() {
+        _auctions = list;
+        _auctionsLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _auctionsError = e.toString().replaceFirst('Exception: ', '');
+        _auctionsLoading = false;
+      });
+    }
   }
 
   @override
@@ -102,13 +134,35 @@ class _MyStoreScreenState extends State<MyStoreScreen> {
           }
           return _StoreView(
             store: provider.myStore!,
-            dateFormatter: _formatDate,
+            dateFormatter: formatDateAr,
             onRefresh: _load,
+            auctions: _AuctionsData(
+              items: _auctions,
+              loading: _auctionsLoading,
+              error: _auctionsError,
+              reload: _loadAuctions,
+            ),
           );
         },
       ),
     );
   }
+}
+
+/// مزادات المتجر كما جلبتها الشاشة، مع ما يعيد جلبها.
+class _AuctionsData {
+  final List<Auction> items;
+  final bool loading;
+  final String? error;
+  final Future<void> Function() reload;
+  const _AuctionsData({
+    required this.items,
+    required this.loading,
+    required this.error,
+    required this.reload,
+  });
+
+  int get liveCount => items.where((a) => a.isActive).length;
 }
 
 class _CreateStorePrompt extends StatelessWidget {
@@ -174,18 +228,25 @@ class _StoreView extends StatelessWidget {
   final Store store;
   final String Function(DateTime) dateFormatter;
   final Future<void> Function() onRefresh;
+  final _AuctionsData auctions;
   const _StoreView({
     required this.store,
     required this.dateFormatter,
     required this.onRefresh,
+    required this.auctions,
   });
 
   @override
   Widget build(BuildContext context) {
+    final productCount = context.select<MyItemsProvider, int>(
+        (p) => p.items.length);
     return DefaultTabController(
       length: 4,
       child: RefreshIndicator(
         onRefresh: onRefresh,
+        // السحب يصل من قائمة التبويب نفسها (عمق 1 داخل NestedScrollView)،
+        // لا من الرأس وحده.
+        notificationPredicate: (n) => n.depth <= 1,
         child: NestedScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           headerSliverBuilder: (context, _) => [
@@ -194,18 +255,25 @@ class _StoreView extends StatelessWidget {
             SliverPersistentHeader(
               pinned: true,
               delegate: _TabBarDelegate(
-                const TabBar(
+                TabBar(
                   labelColor: AppColors.primary,
                   unselectedLabelColor: AppColors.onSurfaceVariant,
                   indicatorColor: AppColors.primary,
                   indicatorWeight: 3,
-                  labelStyle:
-                      TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                  labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                  labelStyle: const TextStyle(
+                      fontSize: 14.5, fontWeight: FontWeight.bold),
                   tabs: [
-                    Tab(text: 'لوحة'),
-                    Tab(text: 'المنتجات'),
-                    Tab(text: 'المزادات'),
-                    Tab(text: 'عن المتجر'),
+                    const Tab(text: 'لوحة'),
+                    _CountTab(label: 'المنتجات', count: productCount),
+                    _CountTab(
+                      label: 'المزادات',
+                      count: auctions.liveCount > 0
+                          ? auctions.liveCount
+                          : auctions.items.length,
+                      live: auctions.liveCount > 0,
+                    ),
+                    const Tab(text: 'عن المتجر'),
                   ],
                 ),
               ),
@@ -214,8 +282,8 @@ class _StoreView extends StatelessWidget {
           body: TabBarView(
             children: [
               const StoreDashboardTab(),
-              _ProductsTab(),
-              const _AuctionsTab(),
+              const _ProductsTab(),
+              _AuctionsTab(data: auctions),
               _AboutTab(store: store, dateFormatter: dateFormatter),
             ],
           ),
@@ -225,7 +293,63 @@ class _StoreView extends StatelessWidget {
   }
 }
 
+/// تبويب برقم صغير: عدد المنتجات، أو عدد المزادات المباشرة بالذهبي.
+class _CountTab extends StatelessWidget {
+  final String label;
+  final int count;
+  final bool live;
+  const _CountTab({required this.label, required this.count, this.live = false});
+
+  @override
+  Widget build(BuildContext context) {
+    return Tab(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(child: Text(label, overflow: TextOverflow.fade, softWrap: false)),
+          if (count > 0) ...[
+            const SizedBox(width: 4),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: live
+                    ? const Color(0xFFF7C948)
+                    : AppColors.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                '$count',
+                style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.onSurface),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 Future<void> _confirmToggleActive(BuildContext context, Store store) async {
+  if (store.suspendedByAdmin) {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('أوقفت الإدارة متجرك'),
+        content: const Text(
+            'لا يظهر متجرك ولا منتجاتك للزبائن الآن. تواصل مع الدعم لمعرفة السبب وإعادة فتحه.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('حسناً'),
+          ),
+        ],
+      ),
+    );
+    return;
+  }
   final activating = !store.isActive;
   final confirm = await showDialog<bool>(
     context: context,
@@ -292,44 +416,51 @@ class _StoreInfoHeader extends StatelessWidget {
                 StoreBadgesRow(kinds: store.badges, size: 26),
               ],
               const SizedBox(height: 8),
-              InkWell(
-                borderRadius: BorderRadius.circular(20),
-                onTap: () => _confirmToggleActive(context, store),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: (store.isActive
-                            ? AppColors.primary
-                            : AppColors.onSurfaceVariant)
-                        .withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        store.isActive ? 'متجر نشط' : 'متوقّف',
-                        style: TextStyle(
-                          color: store.isActive
-                              ? AppColors.primary
-                              : AppColors.onSurfaceVariant,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
+              Builder(builder: (context) {
+                final Color chip = store.suspendedByAdmin
+                    ? AppColors.error
+                    : (store.isActive
+                        ? AppColors.primary
+                        : AppColors.onSurfaceVariant);
+                final label = store.suspendedByAdmin
+                    ? 'أوقفته الإدارة'
+                    : (store.isActive ? 'متجر نشط' : 'متوقّف');
+                return InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: () => _confirmToggleActive(context, store),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: chip.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          store.suspendedByAdmin
+                              ? Icons.block
+                              : (store.isActive
+                                  ? Icons.toggle_on
+                                  : Icons.toggle_off_outlined),
+                          size: 18,
+                          color: chip,
                         ),
-                      ),
-                      const SizedBox(width: 4),
-                      Icon(
-                        Icons.edit_outlined,
-                        size: 12,
-                        color: store.isActive
-                            ? AppColors.primary
-                            : AppColors.onSurfaceVariant,
-                      ),
-                    ],
+                        const SizedBox(width: 4),
+                        Text(
+                          label,
+                          style: TextStyle(
+                            color: chip,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ),
+                );
+              }),
             ],
           ),
         ),
@@ -443,27 +574,51 @@ class _StoreInfoHeader extends StatelessWidget {
   }
 }
 
-({Color color, String label}) _itemStatusInfo(String status) {
-  switch (status) {
-    case 'active':
-      return (color: AppColors.primary, label: 'نشط');
-    case 'draft':
-      return (color: AppColors.onSurfaceVariant, label: 'مسوّدة');
-    case 'sold':
-      return (color: AppColors.error, label: 'مباع');
-    default:
-      return (color: AppColors.secondary, label: status);
-  }
+/// فلاتر تبويب المنتجات: المفتاح، والتسمية، وما يدخل فيه.
+const _productFilters = <(String, String, OwnerItemState?)>[
+  ('all', 'الكل', null),
+  ('active', 'نشط', OwnerItemState.active),
+  ('paused', 'متوقف', OwnerItemState.paused),
+  ('draft', 'مسوّدة', OwnerItemState.draft),
+  ('reserved', 'محجوز', OwnerItemState.reserved),
+  ('sold', 'مباع', OwnerItemState.sold),
+];
+
+/// منتجات تبقى في القائمة بعد الفلتر والبحث. منفصلة ليُختبر منطقها وحده.
+List<Product> filterOwnerProducts(
+    List<Product> items, OwnerItemState? state, String query) {
+  final q = query.trim().toLowerCase();
+  return items.where((p) {
+    if (state != null && ownerStateOf(p) != state) return false;
+    if (q.isEmpty) return true;
+    return p.title.toLowerCase().contains(q) ||
+        (p.nameAr ?? '').toLowerCase().contains(q);
+  }).toList();
 }
 
 // تبويب المنتجات — منتجاتي الأصليّة + المنتجات التي أُمثّلها كمندوب
 class _ProductsTab extends StatefulWidget {
+  const _ProductsTab();
+
   @override
   State<_ProductsTab> createState() => _ProductsTabState();
 }
 
-class _ProductsTabState extends State<_ProductsTab> {
+class _ProductsTabState extends State<_ProductsTab>
+    with AutomaticKeepAliveClientMixin {
   int? _openingItemId;
+  OwnerItemState? _filter;
+  String _query = '';
+  final _searchController = TextEditingController();
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   Future<void> _openRepresentedItem(RepresentativeRequest r) async {
     if (_openingItemId != null) return;
@@ -508,12 +663,34 @@ class _ProductsTabState extends State<_ProductsTab> {
     }
   }
 
+  Future<void> _addProduct() async {
+    final auth = context.read<AuthProvider>();
+    final myItems = context.read<MyItemsProvider>();
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const AddItemScreen()),
+    );
+    if (auth.accessToken != null && auth.user != null) {
+      await myItems.loadMyItems(
+          accessToken: auth.accessToken!, ownerId: auth.user!.id);
+    }
+  }
+
+  SliverGridDelegate get _grid =>
+      const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+        childAspectRatio: 0.66,
+      );
+
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final currentUserId = context.watch<AuthProvider>().user?.id;
     return Consumer2<MyItemsProvider, RepresentativeRequestsProvider>(
       builder: (context, myItems, reps, _) {
-        if (myItems.isLoading) {
+        if (myItems.isLoading && myItems.items.isEmpty) {
           return const Center(child: CircularProgressIndicator());
         }
 
@@ -523,66 +700,146 @@ class _ProductsTabState extends State<_ProductsTab> {
             .toList();
 
         if (myItems.items.isEmpty && represented.isEmpty) {
-          return const _EmptyState(
+          return _EmptyState(
             icon: Icons.inventory_2_outlined,
-            message: 'لا توجد منتجات في متجرك بعد',
+            message: myItems.errorMessage ?? 'لا توجد منتجات في متجرك بعد',
+            actionLabel: 'أضف منتجاً',
+            onAction: _addProduct,
           );
         }
+
+        final shown = filterOwnerProducts(myItems.items, _filter, _query);
+        final searching = _filter != null || _query.trim().isNotEmpty;
 
         return CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 44,
+                        child: TextField(
+                          controller: _searchController,
+                          onChanged: (v) => setState(() => _query = v),
+                          textInputAction: TextInputAction.search,
+                          decoration: InputDecoration(
+                            hintText: 'ابحث في منتجاتك',
+                            prefixIcon: const Icon(Icons.search, size: 20),
+                            suffixIcon: _query.isEmpty
+                                ? null
+                                : IconButton(
+                                    icon: const Icon(Icons.close, size: 18),
+                                    onPressed: () {
+                                      _searchController.clear();
+                                      setState(() => _query = '');
+                                    },
+                                  ),
+                            contentPadding: EdgeInsets.zero,
+                            filled: true,
+                            fillColor: AppColors.surfaceContainerLow,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(22),
+                              borderSide: BorderSide.none,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      height: 44,
+                      child: FilledButton.icon(
+                        onPressed: _addProduct,
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('أضف'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.primaryContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: 48,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  children: [
+                    for (final f in _productFilters) ...[
+                      ChoiceChip(
+                        label: Text(
+                            '${f.$2} ${f.$3 == null ? myItems.items.length : myItems.items.where((p) => ownerStateOf(p) == f.$3).length}'),
+                        selected: _filter == f.$3,
+                        onSelected: (_) => setState(() => _filter = f.$3),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                  ],
+                ),
+              ),
+            ),
             if (myItems.items.isNotEmpty) ...[
               const SliverToBoxAdapter(
                 child: _SectionHeader(title: 'منتجاتي'),
               ),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                sliver: SliverGrid(
-                  gridDelegate:
-                      const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                    childAspectRatio: 0.72,
+              if (shown.isEmpty)
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 24),
+                    child: Center(
+                      child: Text('لا منتجات تطابق هذا',
+                          style: TextStyle(color: AppColors.onSurfaceVariant)),
+                    ),
                   ),
-                  delegate: SliverChildBuilderDelegate(
-                    (context, index) {
-                      final item = myItems.items[index];
-                      return _StoreProductCard(
-                        title: item.title,
-                        quantity: item.quantity,
-                        imageUrl: item.firstImage,
-                        status: _itemStatusInfo(item.status),
-                      );
-                    },
-                    childCount: myItems.items.length,
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  sliver: SliverGrid(
+                    gridDelegate: _grid,
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) {
+                        final item = shown[index];
+                        return _StoreProductCard(
+                          title: item.title,
+                          quantity: item.quantity,
+                          price: item.price,
+                          imageUrl: item.firstImage,
+                          status: ownerStatusInfo(item),
+                          onTap: () => showOwnerItemSheet(context, item),
+                        );
+                      },
+                      childCount: shown.length,
+                    ),
                   ),
                 ),
-              ),
             ],
-            if (represented.isNotEmpty) ...[
+            // المندوب: لا تدخل في فلاتر منتجاتي، وتختفي حين يبحث البائع.
+            if (represented.isNotEmpty && !searching) ...[
               const SliverToBoxAdapter(
                 child: _SectionHeader(title: 'منتجات أُمثّلها كمندوب'),
               ),
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                 sliver: SliverGrid(
-                  gridDelegate:
-                      const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                    childAspectRatio: 0.72,
-                  ),
+                  gridDelegate: _grid,
                   delegate: SliverChildBuilderDelegate(
                     (context, index) {
                       final r = represented[index];
                       return _StoreProductCard(
                         title: r.item.title,
                         quantity: r.item.quantity,
+                        price: r.item.price,
                         imageUrl: r.item.firstImage,
-                        status: _itemStatusInfo(r.item.status),
+                        status: ownerStatusInfo(r.item),
                         repBadgeLabel: 'مندوب',
                         isLoading: _openingItemId == r.item.id,
                         onTap: () => _openRepresentedItem(r),
@@ -593,6 +850,7 @@ class _ProductsTabState extends State<_ProductsTab> {
                 ),
               ),
             ],
+            const SliverToBoxAdapter(child: SizedBox(height: 40)),
           ],
         );
       },
@@ -607,7 +865,7 @@ class _SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
       child: Align(
         alignment: Alignment.centerRight,
         child: Text(
@@ -625,25 +883,28 @@ class _SectionHeader extends StatelessWidget {
 
 // تبويب المزادات
 class _AuctionsTab extends StatefulWidget {
-  const _AuctionsTab();
+  final _AuctionsData data;
+  const _AuctionsTab({required this.data});
 
   @override
   State<_AuctionsTab> createState() => _AuctionsTabState();
 }
 
-class _AuctionsTabState extends State<_AuctionsTab> {
-  final _service = AuctionService();
+class _AuctionsTabState extends State<_AuctionsTab>
+    with AutomaticKeepAliveClientMixin {
   Timer? _ticker;
-  List<Auction> _auctions = [];
-  bool _loading = true;
-  String? _error;
+
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    // العدّاد يدقّ ما دام بين المزادات مباشر أو قادم فقط.
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
+      final running =
+          widget.data.items.any((a) => a.isActive || a.isUpcoming);
+      if (mounted && running) setState(() {});
     });
   }
 
@@ -653,35 +914,43 @@ class _AuctionsTabState extends State<_AuctionsTab> {
     super.dispose();
   }
 
-  Future<void> _load() async {
-    final token = context.read<AuthProvider>().accessToken;
-    if (token == null) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final list = await _service.fetchMyAuctions(accessToken: token);
-      if (mounted) {
-        setState(() {
-          _auctions = list;
-          _loading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-        _error = e.toString().replaceFirst('Exception: ', '');
-        _loading = false;
-      });
-      }
-    }
+  Future<void> _cancel(Auction auction) async {
+    final auth = context.read<AuthProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('إلغاء المزاد'),
+        content: Text(
+            'يُلغى مزاد «${auction.item.title}» ويعود المنتج مسوّدة. يمكنك طرحه من جديد لاحقاً.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('تراجع')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.error),
+            child: const Text('ألغِ المزاد'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || auth.accessToken == null) return;
+    final result = await AuctionService()
+        .cancelAuction(accessToken: auth.accessToken!, auctionId: auction.id);
+    messenger.showSnackBar(SnackBar(
+      content: Text(result.message),
+      backgroundColor: result.success ? AppColors.success : AppColors.error,
+    ));
+    if (result.success) await widget.data.reload();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Center(child: CircularProgressIndicator());
-    if (_error != null) {
+    super.build(context);
+    final data = widget.data;
+    if (data.loading) return const Center(child: CircularProgressIndicator());
+    if (data.error != null && data.items.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -690,10 +959,10 @@ class _AuctionsTabState extends State<_AuctionsTab> {
             children: [
               const Icon(Icons.error_outline, size: 48, color: AppColors.error),
               const SizedBox(height: 12),
-              Text(_error!, textAlign: TextAlign.center),
+              Text(data.error!, textAlign: TextAlign.center),
               const SizedBox(height: 12),
               ElevatedButton(
-                onPressed: _load,
+                onPressed: data.reload,
                 child: const Text('إعادة المحاولة'),
               ),
             ],
@@ -701,22 +970,20 @@ class _AuctionsTabState extends State<_AuctionsTab> {
         ),
       );
     }
-    if (_auctions.isEmpty) {
+    if (data.items.isEmpty) {
       return const _EmptyState(
         icon: Icons.gavel_outlined,
         message: 'لا توجد مزادات في متجرك بعد',
       );
     }
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView.builder(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16),
-        itemCount: _auctions.length,
-        itemBuilder: (context, i) => _StoreAuctionCard(
-          auction: _auctions[i],
-          onEdited: _load,
-        ),
+    return ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      itemCount: data.items.length,
+      itemBuilder: (context, i) => _StoreAuctionCard(
+        auction: data.items[i],
+        onEdited: data.reload,
+        onCancel: () => _cancel(data.items[i]),
       ),
     );
   }
@@ -837,7 +1104,32 @@ class _AboutTab extends StatelessWidget {
 class _StoreAuctionCard extends StatelessWidget {
   final Auction auction;
   final Future<void> Function() onEdited;
-  const _StoreAuctionCard({required this.auction, required this.onEdited});
+  final VoidCallback onCancel;
+  const _StoreAuctionCard({
+    required this.auction,
+    required this.onEdited,
+    required this.onCancel,
+  });
+
+  bool get _canEdit =>
+      auction.bidCount == 0 && !auction.isEnded && !auction.isCancelled;
+
+  /// انتهى أو أُلغي ولم يزايد أحد: يُطرح من جديد على الصف نفسه.
+  bool get _canRelist =>
+      auction.bidCount == 0 &&
+      auction.winner == null &&
+      (auction.isCancelled || auction.status == 'ended' ||
+          (auction.status == 'active' && auction.isEnded));
+
+  Future<void> _openEditor(BuildContext context, {bool relist = false}) async {
+    final result = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => EditAuctionScreen(auction: auction, relist: relist),
+      ),
+    );
+    if (result == true) await onEdited();
+  }
 
   static const _gold = Color(0xFFF7C948);
 
@@ -866,7 +1158,10 @@ class _StoreAuctionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final Color badgeColor;
     final String badgeLabel;
-    if (auction.isActive) {
+    if (auction.isCancelled) {
+      badgeColor = AppColors.errorContainer;
+      badgeLabel = 'ملغى';
+    } else if (auction.isActive) {
       badgeColor = _gold;
       badgeLabel = 'مباشر';
     } else if (auction.isUpcoming) {
@@ -971,18 +1266,9 @@ class _StoreAuctionCard extends StatelessWidget {
                             ),
                           ),
                         ),
-                        if (auction.bidCount == 0 && !auction.isEnded)
+                        if (_canEdit)
                           InkWell(
-                            onTap: () async {
-                              final result = await Navigator.push<bool>(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) =>
-                                      EditAuctionScreen(auction: auction),
-                                ),
-                              );
-                              if (result == true) await onEdited();
-                            },
+                            onTap: () => _openEditor(context),
                             borderRadius: BorderRadius.circular(20),
                             child: const Padding(
                               padding: EdgeInsets.all(4),
@@ -1072,6 +1358,34 @@ class _StoreAuctionCard extends StatelessWidget {
                         ),
                       ],
                     ),
+                    if (_canEdit || _canRelist)
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: Wrap(
+                          spacing: 4,
+                          children: [
+                            if (_canEdit)
+                              TextButton(
+                                onPressed: onCancel,
+                                style: TextButton.styleFrom(
+                                  foregroundColor: AppColors.error,
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                child: const Text('ألغِ المزاد'),
+                              ),
+                            if (_canRelist)
+                              TextButton.icon(
+                                onPressed: () =>
+                                    _openEditor(context, relist: true),
+                                icon: const Icon(Icons.replay, size: 16),
+                                label: const Text('أعد طرحه'),
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -1086,7 +1400,14 @@ class _StoreAuctionCard extends StatelessWidget {
 class _EmptyState extends StatelessWidget {
   final IconData icon;
   final String message;
-  const _EmptyState({required this.icon, required this.message});
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  const _EmptyState({
+    required this.icon,
+    required this.message,
+    this.actionLabel,
+    this.onAction,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1098,8 +1419,20 @@ class _EmptyState extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             message,
+            textAlign: TextAlign.center,
             style: const TextStyle(color: AppColors.onSurfaceVariant),
           ),
+          if (actionLabel != null && onAction != null) ...[
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: onAction,
+              icon: const Icon(Icons.add),
+              label: Text(actionLabel!),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primaryContainer,
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1123,7 +1456,8 @@ class _TabBarDelegate extends SliverPersistentHeaderDelegate {
   }
 
   @override
-  bool shouldRebuild(_TabBarDelegate oldDelegate) => false;
+  bool shouldRebuild(_TabBarDelegate oldDelegate) =>
+      oldDelegate.tabBar != tabBar;
 }
 
 // الغلاف الداكن + الشعار المتراكب
@@ -1161,14 +1495,26 @@ class _CoverHeader extends StatelessWidget {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          _circleIcon(
-                            context,
-                            Icons.share,
-                            () => shareLink(
-                              context,
-                              text: DeepLinkConfig.storeLink(store.id),
-                              subject: store.name,
-                            ),
+                          Row(
+                            children: [
+                              _circleIcon(
+                                context,
+                                Icons.share,
+                                () => _share(context),
+                              ),
+                              const SizedBox(width: 8),
+                              _circleIcon(
+                                context,
+                                Icons.visibility_outlined,
+                                () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) =>
+                                        StoreProfileScreen(store: store),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                           _circleIcon(
                             context,
@@ -1224,6 +1570,34 @@ class _CoverHeader extends StatelessWidget {
       color: AppColors.surfaceContainer,
       child: const Icon(Icons.storefront,
           size: 48, color: AppColors.onSurfaceVariant),
+    );
+  }
+
+  /// متجر متوقف: من يفتح الرابط لا يرى شيئاً، فيُسأل البائع أولاً.
+  Future<void> _share(BuildContext context) async {
+    if (!store.isActive || store.suspendedByAdmin) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('متجرك متوقف'),
+          content: const Text(
+              'من يفتح الرابط الآن لن يرى متجرك ولا منتجاتك. شاركه على أي حال؟'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('تراجع')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('شارك')),
+          ],
+        ),
+      );
+      if (go != true || !context.mounted) return;
+    }
+    await shareLink(
+      context,
+      text: DeepLinkConfig.storeLink(store.id),
+      subject: store.name,
     );
   }
 
@@ -1331,6 +1705,7 @@ class _InfoRow extends StatelessWidget {
 class _StoreProductCard extends StatelessWidget {
   final String title;
   final int quantity;
+  final double? price;
   final String? imageUrl;
   final ({Color color, String label}) status;
   final String? repBadgeLabel;
@@ -1339,6 +1714,7 @@ class _StoreProductCard extends StatelessWidget {
   const _StoreProductCard({
     required this.title,
     required this.quantity,
+    this.price,
     required this.imageUrl,
     required this.status,
     this.repBadgeLabel,
@@ -1468,6 +1844,17 @@ class _StoreProductCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 4),
+                  if (price != null)
+                    Text(
+                      formatIqd(price!),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.primary,
+                      ),
+                    ),
                   Text(
                     'الكمية: $quantity',
                     style: const TextStyle(

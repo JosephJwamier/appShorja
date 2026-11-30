@@ -16,29 +16,11 @@ class DailyDealsSection extends StatelessWidget {
   Widget build(BuildContext context) {
     if (listings.isEmpty) return const SizedBox.shrink();
 
-    // Prefer discounted items; fall back to any listing
-    final discounted = listings
-        .where((l) => (l.discountPercentage ?? 0) > 0 || l.item.isDailyDeal)
-        .toList();
-    final deals = (discounted.isNotEmpty ? discounted : listings).take(8).toList();
-
-    // "View all" must match what's actually on screen: every card shown in
-    // `deals` has to still appear in the "view all" results. The backend
-    // only supports is_daily_deal and has_discount as separate AND-only
-    // filters (no OR between them), so a single flag can only be used when
-    // it's true for *every* shown card (`every`, not `any` — picking a flag
-    // most cards share would silently drop the rest). If the preview is a
-    // genuine mix of daily deals and plain discounts, or fell back to "any
-    // listing" because nothing qualified, there's no single flag that keeps
-    // every shown card — fall back to no filter (shows everything, which
-    // still satisfies the invariant).
-    final FilterParams? viewAllFilter = discounted.isEmpty
-        ? null
-        : deals.every((l) => l.item.isDailyDeal)
-            ? const FilterParams(isDailyDeal: true)
-            : deals.every((l) => (l.discountPercentage ?? 0) > 0)
-                ? const FilterParams(hasDiscount: true)
-                : null;
+    // The listings are the server's deals already (daily picks, then the
+    // deepest cuts). It used to pick them out of the first page of the
+    // general feed, and show ordinary items as deals when it found none.
+    final deals = listings.take(8).toList();
+    const FilterParams? viewAllFilter = null;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 28, 16, 8),

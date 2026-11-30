@@ -36,6 +36,12 @@ class Product {
   /// single variant with empty [ProductVariant.attributes] holding its stock.
   final List<ProductVariant> variants;
 
+  /// متى نُشر: «جديد» على منتجات المتاجر المتابَعة منذ آخر زيارة.
+  final DateTime? createdAt;
+
+  /// مدينة المنتج كما يراها الزبون، لتقدير التوصيل من البطاقة.
+  final String? city;
+
   Product({
     required this.id,
     required this.title,
@@ -58,6 +64,8 @@ class Product {
     this.rating,
     this.soldCount,
     this.totalReviews,
+    this.createdAt,
+    this.city,
     this.representativeAssignmentId,
     this.representativeCommissionPercentage,
     this.isFavorited = false,
@@ -180,6 +188,11 @@ class Product {
       rating: double.tryParse(json['rating']?.toString() ?? ''),
       soldCount: json['sold_count'] as int?,
       totalReviews: json['total_reviews'] as int?,
+      createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
+      city: (json['current_location'] is Map
+              ? (json['current_location'] as Map)['city']?.toString()
+              : null)
+          ?.trim(),
       representativeAssignmentId:
           representativeInfo?['representative_assignment_id'] as int?,
       representativeCommissionPercentage:

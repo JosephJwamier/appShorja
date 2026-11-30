@@ -11,6 +11,8 @@ class Store {
   final String? coverImage;
   final String? coverImageUrl;
   final bool isActive;
+  /// أوقفته إدارة المنصة: زرّ البائع لا يعيد فتحه.
+  final bool suspendedByAdmin;
   final String? defaultLocation;
   final int? defaultLocationId;
   final String phoneNumber;
@@ -43,6 +45,7 @@ class Store {
     this.coverImage,
     this.coverImageUrl,
     required this.isActive,
+    this.suspendedByAdmin = false,
     this.defaultLocation,
     this.defaultLocationId,
     this.phoneNumber = '',
@@ -76,6 +79,7 @@ class Store {
       coverImage: coverImage,
       coverImageUrl: coverImageUrl,
       isActive: isActive ?? this.isActive,
+      suspendedByAdmin: suspendedByAdmin,
       defaultLocation: defaultLocation,
       defaultLocationId: defaultLocationId,
       phoneNumber: phoneNumber,
@@ -89,6 +93,8 @@ class Store {
       positiveReviewPercent: positiveReviewPercent,
       communicationRating: communicationRating,
       totalSold: totalSold,
+      level: level,
+      badges: badges,
       liveSessionId: liveSessionId,
     );
   }
@@ -118,6 +124,7 @@ class Store {
       coverImage: json['cover_image'] as String?,
       coverImageUrl: json['cover_image_url'] as String?,
       isActive: json['is_active'] as bool? ?? true,
+      suspendedByAdmin: json['suspended_by_admin'] as bool? ?? false,
       phoneNumber: json['phone_number'] as String? ?? '',
       whatsappNumber: json['whatsapp_number'] as String? ?? '',
       defaultLocation: json['default_location'] is Map

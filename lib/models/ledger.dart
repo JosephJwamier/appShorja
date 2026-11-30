@@ -300,6 +300,9 @@ class StoreDashboard {
   final LedgerSummary summary;
   final double previousRevenue;
   final double previousExpenses;
+  /// شراء البضاعة في الفترة السابقة: بطاقة «المصاريف» تعرض المصاريف
+  /// والبضاعة معاً، فالمقارنة تكون على المجموع نفسه.
+  final double previousPurchases;
   final double previousNet;
   final int previousSalesCount;
   final double receivables;
@@ -315,12 +318,17 @@ class StoreDashboard {
   final int followers;
   final double rating;
   final List<TopItem> topItems;
+  final TodayGlance today;
+  final DashboardAttention attention;
+  final StoreTraffic traffic;
+  final List<StaleItem> staleItems;
 
   const StoreDashboard({
     required this.periodKey,
     required this.summary,
     required this.previousRevenue,
     required this.previousExpenses,
+    this.previousPurchases = 0,
     required this.previousNet,
     required this.previousSalesCount,
     required this.receivables,
@@ -336,6 +344,10 @@ class StoreDashboard {
     required this.followers,
     required this.rating,
     required this.topItems,
+    this.today = TodayGlance.empty,
+    this.attention = DashboardAttention.empty,
+    this.traffic = StoreTraffic.empty,
+    this.staleItems = const [],
   });
 
   factory StoreDashboard.fromJson(Map<String, dynamic> j) {
@@ -348,6 +360,7 @@ class StoreDashboard {
       summary: LedgerSummary.fromJson(j['summary'] as Map<String, dynamic>),
       previousRevenue: _d(prev['revenue']),
       previousExpenses: _d(prev['expenses']),
+      previousPurchases: _d(prev['purchases']),
       previousNet: _d(prev['net']),
       previousSalesCount: _i(prev['sales_count']),
       receivables: _d(bal['receivables']),
@@ -370,6 +383,12 @@ class StoreDashboard {
       rating: _d(j['rating']),
       topItems: (j['top_items'] as List<dynamic>? ?? const [])
           .map((e) => TopItem.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      today: TodayGlance.fromJson(j['today'] as Map<String, dynamic>?),
+      attention: DashboardAttention.fromJson(j['attention'] as Map<String, dynamic>?),
+      traffic: StoreTraffic.fromJson(j['traffic'] as Map<String, dynamic>?),
+      staleItems: (j['stale_items'] as List<dynamic>? ?? const [])
+          .map((e) => StaleItem.fromJson(e as Map<String, dynamic>))
           .toList(),
     );
   }
@@ -396,5 +415,122 @@ class ContactStatement {
         rows: (j['rows'] as List<dynamic>? ?? const [])
             .map((e) => StatementRow.fromJson(e as Map<String, dynamic>))
             .toList(),
+      );
+}
+
+/// بطاقة «اليوم»: ما بِيع، ومقارنته بالأمس وبنفس اليوم من الأسبوع الماضي،
+/// وما يجب أن يكون في الدرج نقداً.
+class TodayGlance {
+  final double revenue;
+  final int salesCount;
+  final double salesApp;
+  final double drawer;
+  final double expenses;
+  final double yesterdayRevenue;
+  final double lastWeekRevenue;
+
+  const TodayGlance({
+    this.revenue = 0,
+    this.salesCount = 0,
+    this.salesApp = 0,
+    this.drawer = 0,
+    this.expenses = 0,
+    this.yesterdayRevenue = 0,
+    this.lastWeekRevenue = 0,
+  });
+
+  static const empty = TodayGlance();
+
+  factory TodayGlance.fromJson(Map<String, dynamic>? j) {
+    if (j == null) return empty;
+    return TodayGlance(
+      revenue: _d(j['revenue']),
+      salesCount: _i(j['sales_count']),
+      salesApp: _d(j['sales_app']),
+      drawer: _d(j['drawer']),
+      expenses: _d(j['expenses']),
+      yesterdayRevenue: _d(j['yesterday_revenue']),
+      lastWeekRevenue: _d(j['last_week_revenue']),
+    );
+  }
+}
+
+/// ما ينتظر البائع داخل التطبيق: محادثات بلا ردّ، عروض أسعار، مزادات بلا مزايد.
+class DashboardAttention {
+  final int unreadChats;
+  final int pendingOffers;
+  final int quietAuctions;
+
+  const DashboardAttention({
+    this.unreadChats = 0,
+    this.pendingOffers = 0,
+    this.quietAuctions = 0,
+  });
+
+  static const empty = DashboardAttention();
+
+  factory DashboardAttention.fromJson(Map<String, dynamic>? j) {
+    if (j == null) return empty;
+    return DashboardAttention(
+      unreadChats: _i(j['unread_chats']),
+      pendingOffers: _i(j['pending_offers']),
+      quietAuctions: _i(j['quiet_auctions']),
+    );
+  }
+}
+
+class LookedNotBought {
+  final int itemId;
+  final String title;
+  final int views;
+  const LookedNotBought({required this.itemId, required this.title, required this.views});
+
+  factory LookedNotBought.fromJson(Map<String, dynamic> j) => LookedNotBought(
+        itemId: _i(j['item_id']),
+        title: j['item__title']?.toString() ?? '',
+        views: _i(j['views']),
+      );
+}
+
+/// من زار المتجر في الفترة.
+class StoreTraffic {
+  final int views;
+  final int visitors;
+  final int newFollowers;
+  final List<LookedNotBought> lookedNotBought;
+
+  const StoreTraffic({
+    this.views = 0,
+    this.visitors = 0,
+    this.newFollowers = 0,
+    this.lookedNotBought = const [],
+  });
+
+  static const empty = StoreTraffic();
+
+  factory StoreTraffic.fromJson(Map<String, dynamic>? j) {
+    if (j == null) return empty;
+    return StoreTraffic(
+      views: _i(j['views']),
+      visitors: _i(j['visitors']),
+      newFollowers: _i(j['new_followers']),
+      lookedNotBought: (j['looked_not_bought'] as List<dynamic>? ?? const [])
+          .map((e) => LookedNotBought.fromJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+}
+
+/// منتج نشط مرّ عليه أكثر من شهر بلا بيعة واحدة.
+class StaleItem {
+  final int itemId;
+  final String title;
+  final int days;
+  const StaleItem({required this.itemId, required this.title, required this.days});
+
+  factory StaleItem.fromJson(Map<String, dynamic> j) => StaleItem(
+        itemId: _i(j['item_id']),
+        title: j['title']?.toString() ?? '',
+        days: _i(j['days']),
       );
 }

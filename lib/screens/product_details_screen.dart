@@ -107,6 +107,10 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
   void initState() {
     super.initState();
     _isFavorite = widget.listing.item.isFavorited;
+    // «شاهدتها مؤخراً» واهتمام بقسمه، للداخل فقط؛ الخادم يتجاهل صاحب المنتج.
+    if (context.read<AuthProvider>().isLoggedIn) {
+      ItemService().markViewed(widget.listing.id);
+    }
     AppAnalytics.viewItem(
       itemId: widget.listing.item.id.toString(),
       itemName: widget.listing.item.title,

@@ -41,6 +41,18 @@ String formatMonthsAr(int n) {
   return '$n شهراً';
 }
 
+/// أسماء الأشهر كما تُقال في العراق.
+const iraqiMonthsAr = [
+  'كانون الثاني', 'شباط', 'آذار', 'نيسان', 'أيار', 'حزيران',
+  'تموز', 'آب', 'أيلول', 'تشرين الأول', 'تشرين الثاني', 'كانون الأول',
+];
+
+/// تاريخ كامل: «5 آذار 2026».
+String formatDateAr(DateTime dt) {
+  final local = dt.toLocal();
+  return '${local.day} ${iraqiMonthsAr[local.month - 1]} ${local.year}';
+}
+
 /// وقت نسبي مختصر بالعربية (الآن / منذ N دقيقة / ساعة / يوم) — موحّد هنا
 /// بدل تكراره محلياً في كل شاشة تعرض "قائمة" زمنية (المحادثات، الإشعارات...).
 String relativeTimeAr(DateTime dt) {
@@ -143,4 +155,32 @@ bool isIraqiMobile(String phone) {
 
   return national.length == 10 &&
       _iraqiMobilePrefixes.any(national.startsWith);
+}
+
+/// خطأ رقم هاتف المتجر أو واتسابه، أو null حين يصلح (أو فارغ: الحقلان
+/// اختياريان). نفس قاعدة الخادم: الهاتف موبايل عراقي أو أرضي يبدأ بصفر،
+/// والواتساب موبايل — عراقي، أو أجنبي مكتوب برمز دولته.
+String? storeContactError(String value, {bool whatsapp = false}) {
+  final raw = value.trim();
+  if (raw.isEmpty) return null;
+  if (isIraqiMobile(raw)) return null;
+  var digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+  if (whatsapp) {
+    final international = raw.startsWith('+') || digits.startsWith('00');
+    if (digits.startsWith('00')) digits = digits.substring(2);
+    if (international &&
+        !digits.startsWith('964') &&
+        digits.length >= 8 &&
+        digits.length <= 15) {
+      return null;
+    }
+    return 'رقم واتساب غير صالح — اكتب رقم موبايل مثل 07701234567';
+  }
+  if (RegExp(r'^[\d\s\-+()]+$').hasMatch(raw) &&
+      digits.startsWith('0') &&
+      digits.length >= 7 &&
+      digits.length <= 11) {
+    return null;
+  }
+  return 'رقم هاتف غير صالح — اكتب رقماً مثل 07701234567';
 }

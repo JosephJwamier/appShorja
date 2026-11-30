@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import '../utils/formatters.dart';
 import 'package:marketplace_app/widgets/app_network_image.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
@@ -237,6 +238,7 @@ class _EditStoreScreenState extends State<EditStoreScreen> {
                     controller: _phoneController,
                     keyboardType: TextInputType.phone,
                     textDirection: TextDirection.ltr,
+                    validator: (v) => storeContactError(v ?? ''),
                     decoration: const InputDecoration(
                       labelText: 'رقم هاتف المتجر (اختياري)',
                       hintText: '07xxxxxxxxx',
@@ -249,6 +251,8 @@ class _EditStoreScreenState extends State<EditStoreScreen> {
                     controller: _whatsappController,
                     keyboardType: TextInputType.phone,
                     textDirection: TextDirection.ltr,
+                    validator: (v) =>
+                        storeContactError(v ?? '', whatsapp: true),
                     decoration: const InputDecoration(
                       labelText: 'رقم واتساب المتجر (اختياري)',
                       hintText: '07xxxxxxxxx',

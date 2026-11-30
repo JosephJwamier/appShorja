@@ -17,7 +17,12 @@ import '../live/live_store_avatar.dart';
 /// like the "متابعاتك" row in the design) followed by a preview row of the
 /// latest products from those stores.
 class FollowingStoresSection extends StatelessWidget {
-  const FollowingStoresSection({super.key});
+  /// آخر زيارة للرئيسية قبل هذه: ما نُشر بعدها يُعلَّم «جديد» ويتقدّم.
+  final DateTime? lastVisit;
+  const FollowingStoresSection({super.key, this.lastVisit});
+
+  bool _isNew(Product p) =>
+      lastVisit != null && p.createdAt != null && p.createdAt!.isAfter(lastVisit!);
 
   @override
   Widget build(BuildContext context) {
@@ -30,6 +35,14 @@ class FollowingStoresSection extends StatelessWidget {
           for (final g in groups)
             for (final p in g.items) (p, g.store),
         ];
+        // ما نزل منذ آخر زيارة أولاً، والأحدث فالأحدث داخل كلٍّ.
+        products.sort((a, b) {
+          final na = _isNew(a.$1), nb = _isNew(b.$1);
+          if (na != nb) return na ? -1 : 1;
+          final ca = a.$1.createdAt, cb = b.$1.createdAt;
+          if (ca == null || cb == null) return 0;
+          return cb.compareTo(ca);
+        });
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -39,7 +52,7 @@ class FollowingStoresSection extends StatelessWidget {
               child: Row(
                 children: [
                   const Text(
-                    'من متابعاتك',
+                    'جديد من متاجرك',
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
@@ -99,7 +112,7 @@ class FollowingStoresSection extends StatelessWidget {
               const Padding(
                 padding: EdgeInsets.fromLTRB(16, 18, 16, 10),
                 child: Text(
-                  'جديد من المتاجر التي تتابعها',
+                  'آخر ما نشرته المتاجر التي تتابعها',
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
@@ -117,6 +130,7 @@ class FollowingStoresSection extends StatelessWidget {
                   itemBuilder: (context, i) => _FollowingProductCard(
                     product: products[i].$1,
                     store: products[i].$2,
+                    isNew: _isNew(products[i].$1),
                   ),
                 ),
               ),
@@ -194,7 +208,12 @@ class _StoreAvatarItem extends StatelessWidget {
 class _FollowingProductCard extends StatelessWidget {
   final Product product;
   final Store store;
-  const _FollowingProductCard({required this.product, required this.store});
+  final bool isNew;
+  const _FollowingProductCard({
+    required this.product,
+    required this.store,
+    this.isNew = false,
+  });
 
   Future<void> _openProduct(BuildContext context) async {
     final token = context.read<AuthProvider>().accessToken ?? '';
@@ -267,6 +286,24 @@ class _FollowingProductCard extends StatelessWidget {
                   right: 6,
                   child: _StoreBadge(name: store.name),
                 ),
+                if (isNew)
+                  Positioned(
+                    bottom: 6,
+                    left: 6,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: AppColors.error,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Text('جديد',
+                          style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.bold)),
+                    ),
+                  ),
               ],
             ),
             Padding(

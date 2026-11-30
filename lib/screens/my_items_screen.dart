@@ -8,6 +8,7 @@ import '../providers/my_items_provider.dart';
 import 'create_listing_screen.dart';
 import 'edit_item_screen.dart';
 import 'edit_listing_price_screen.dart';
+import '../widgets/store/owner_item_sheet.dart';
 
 class MyItemsScreen extends StatefulWidget {
   const MyItemsScreen({super.key});
@@ -31,19 +32,6 @@ class _MyItemsScreenState extends State<MyItemsScreen> {
         accessToken: auth.accessToken!,
         ownerId: auth.user!.id,
       );
-    }
-  }
-
-  ({Color color, String label}) _statusInfo(String status) {
-    switch (status) {
-      case 'active':
-        return (color: Colors.green, label: 'نشط');
-      case 'draft':
-        return (color: Colors.grey, label: 'مسوّدة');
-      case 'sold':
-        return (color: Colors.red, label: 'مباع');
-      default:
-        return (color: Colors.blueGrey, label: status);
     }
   }
 
@@ -164,8 +152,11 @@ class _MyItemsScreenState extends State<MyItemsScreen> {
                 itemCount: myItems.items.length,
                 itemBuilder: (context, index) {
                   final item = myItems.items[index];
-                  final status = _statusInfo(item.status);
-                  final isDraft = item.status == 'draft';
+                  final status = ownerStatusInfo(item);
+                  // مسوّدة لم تُعرض قط: الضغط ينشرها. المتوقفة (بقي سعرها)
+                  // ومسوّدة المزاد المنتهي لا تُنشر من جديد هنا.
+                  final isDraft = item.status == 'draft' &&
+                      item.listingType == null;
 
                   return Card(
                     margin: const EdgeInsets.symmetric(

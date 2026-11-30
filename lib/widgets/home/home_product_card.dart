@@ -128,20 +128,38 @@ class HomeProductCard extends StatelessWidget {
                     ),
                   ],
                   const SizedBox(height: 6),
-                  // مبيع + تقييم
+                  // مدينة + مبيع + تقييم. «0 مباع» لا يُكتب: على منتج جديد
+                  // يقرأه المشتري «لم يشترِه أحد» بدل «جديد».
                   Row(
                     children: [
-                      Flexible(
-                        child: Text(
-                          '${listing.item.soldCount ?? 0} مباع',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.onSurfaceVariant,
+                      if ((item.city ?? '').isNotEmpty) ...[
+                        const Icon(Icons.location_on_outlined,
+                            size: 12, color: AppColors.onSurfaceVariant),
+                        Flexible(
+                          child: Text(
+                            item.city!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.onSurfaceVariant,
+                            ),
                           ),
                         ),
-                      ),
+                        const SizedBox(width: 6),
+                      ],
+                      if ((listing.item.soldCount ?? 0) > 0)
+                        Flexible(
+                          child: Text(
+                            '${listing.item.soldCount} مباع',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
                       if ((listing.item.totalReviews ?? 0) > 0) ...[
                         const SizedBox(width: 6),
                         const Icon(Icons.star_rounded,
@@ -157,14 +175,38 @@ class HomeProductCard extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  // السعر
-                  Text(
-                    formatIqd(listing.price),
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.primaryContainer,
-                    ),
+                  // السعر، والسعر قبل الخصم مشطوباً في السطر نفسه: سطر
+                  // إضافي كان سيُخرج النص من ارتفاع البطاقة الثابت.
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          formatIqd(listing.price),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.primaryContainer,
+                          ),
+                        ),
+                      ),
+                      if ((listing.originalPrice ?? 0) > listing.price) ...[
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            formatNum(listing.originalPrice!),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.onSurfaceVariant,
+                              decoration: TextDecoration.lineThrough,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ],
               ),

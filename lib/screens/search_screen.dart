@@ -9,12 +9,17 @@ import '../services/item_service.dart';
 import '../services/store_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/home/home_product_card.dart';
+import '../models/filter_params.dart';
+import 'filter_screen.dart';
 import 'store_profile_screen.dart';
 
 class SearchScreen extends StatefulWidget {
   final String initialQuery;
 
-  const SearchScreen({super.key, this.initialQuery = ''});
+  /// فلاتر جاءت من زرّ الفلتر في الرئيسية: تُعرض نتائجها ولو بلا كلمة بحث.
+  final FilterParams? initialFilters;
+
+  const SearchScreen({super.key, this.initialQuery = '', this.initialFilters});
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -33,6 +38,7 @@ class _SearchScreenState extends State<SearchScreen>
   bool _isLoading = false;
   String? _error;
   bool _hasSearched = false;
+  late FilterParams _filters = widget.initialFilters ?? FilterParams.empty;
 
   @override
   void initState() {
@@ -40,9 +46,24 @@ class _SearchScreenState extends State<SearchScreen>
     _tabController = TabController(length: 2, vsync: this);
     _tabController.addListener(() => setState(() {}));
     _controller.text = widget.initialQuery;
-    if (widget.initialQuery.isNotEmpty) {
+    if (widget.initialQuery.isNotEmpty || _filters.hasActiveFilters) {
       _search(widget.initialQuery);
     }
+  }
+
+  Future<void> _editFilters() async {
+    final result = await Navigator.push<FilterParams>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => FilterScreen(
+          initialFilters: _filters,
+          accessToken: context.read<AuthProvider>().browseToken,
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() => _filters = result);
+    _search(_controller.text);
   }
 
   @override
@@ -62,7 +83,9 @@ class _SearchScreenState extends State<SearchScreen>
   }
 
   Future<void> _search(String query) async {
-    if (query.trim().isEmpty) {
+    final productsWithFilters =
+        _tabController.index == 0 && _filters.hasActiveFilters;
+    if (query.trim().isEmpty && !productsWithFilters) {
       setState(() {
         _productResults = [];
         _storeResults = [];
@@ -84,6 +107,7 @@ class _SearchScreenState extends State<SearchScreen>
         final result = await _itemService.fetchFixedListingsPaginated(
           accessToken: token,
           search: query.trim(),
+          filters: _filters,
         );
         if (mounted) {
           setState(() {
@@ -165,6 +189,19 @@ class _SearchScreenState extends State<SearchScreen>
             ),
           ),
         ),
+        actions: [
+          if (_tabController.index == 0)
+            Badge(
+              isLabelVisible: _filters.hasActiveFilters,
+              smallSize: 8,
+              backgroundColor: AppColors.primaryContainer,
+              child: IconButton(
+                icon: const Icon(Icons.tune_rounded, color: AppColors.primary),
+                tooltip: 'التصفية',
+                onPressed: _editFilters,
+              ),
+            ),
+        ],
         bottom: TabBar(
           controller: _tabController,
           labelColor: AppColors.primary,

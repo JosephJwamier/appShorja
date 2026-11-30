@@ -15,8 +15,10 @@ class AuctionService {
     bool activeOnly = false,
     DateTime? endsBefore,
     FilterParams filters = FilterParams.empty,
+    String? ordering,
   }) async {
     final queryParams = <String, String>{'page': page.toString()};
+    if (ordering != null) queryParams['ordering'] = ordering;
     queryParams.addAll(filters.toAuctionQueryParams());
     if (search != null && search.isNotEmpty) queryParams['search'] = search;
     if (status != null && status.isNotEmpty) queryParams['status'] = status;
@@ -61,18 +63,21 @@ class AuctionService {
     throw Exception('فشل جلب مزادات المتجر');
   }
 
+  /// كل مزاداتي، صفحة بعد صفحة: كانت الأولى وحدها (20) تُقرأ.
   Future<List<Auction>> fetchMyAuctions({required String accessToken}) async {
-    final response = await _client.get('/auctions/my_auctions/');
-
-    if (response.statusCode == 200) {
+    final all = <Auction>[];
+    for (var page = 1; page <= 25; page++) {
+      final response = await _client.get('/auctions/my_auctions/?page=$page');
+      if (response.statusCode != 200) {
+        if (page > 1) break;
+        throw Exception('فشل جلب مزاداتك');
+      }
       final data = jsonDecode(response.body) as Map<String, dynamic>;
-      final results = data['results'] as List<dynamic>;
-      return results
-          .map((item) => Auction.fromJson(item as Map<String, dynamic>))
-          .toList();
-    } else {
-      throw Exception('فشل جلب مزاداتك');
+      all.addAll((data['results'] as List<dynamic>)
+          .map((item) => Auction.fromJson(item as Map<String, dynamic>)));
+      if (data['next'] == null) break;
     }
+    return all;
   }
 
   Future<BidOutcome> placeBid({

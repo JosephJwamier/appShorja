@@ -99,6 +99,67 @@ class ItemService {
     return (listings: <FixedListing>[], hasMore: false);
   }
 
+  /// «مقترح لك» مع ما يرتّب به التطبيق الصفحة: هل يعرف الخادم اهتمامات
+  /// المستخدم، وأقسامه المفضّلة بالترتيب.
+  Future<HomeRecommendations> fetchHomeRecommendations({
+    int page = 1,
+    int pageSize = 20,
+  }) async {
+    final response = await _client.get(
+      '/listings/fixed/recommended/?page=$page&page_size=$pageSize',
+    );
+    if (response.statusCode != 200) return HomeRecommendations.empty;
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) return HomeRecommendations.empty;
+    return HomeRecommendations(
+      listings: (decoded['results'] as List<dynamic>? ?? const [])
+          .cast<Map<String, dynamic>>()
+          .map(FixedListing.fromJson)
+          .toList(),
+      hasMore: decoded['next'] != null,
+      personalized: decoded['personalized'] as bool? ?? false,
+      topCategoryIds: (decoded['top_category_ids'] as List<dynamic>? ?? const [])
+          .whereType<int>()
+          .toList(),
+    );
+  }
+
+  /// يُخبر الخادم أن صفحة المنتج فُتحت: «شاهدتها مؤخراً» واهتمام بقسمه.
+  /// لا ينتظره أحد ولا يُظهر خطأً: هو إشارة لا إجراء.
+  Future<void> markViewed(int listingId) async {
+    try {
+      await _client.post('/listings/fixed/$listingId/viewed/');
+    } catch (_) {}
+  }
+
+  Future<List<FixedListing>> fetchRecentlyViewed() async {
+    final response = await _client.get('/listings/fixed/recently_viewed/');
+    if (response.statusCode != 200) return const [];
+    final decoded = jsonDecode(response.body);
+    if (decoded is! List) return const [];
+    return decoded.cast<Map<String, dynamic>>().map(FixedListing.fromJson).toList();
+  }
+
+  /// صفقات اليوم الحقيقية من كل الكتالوج: اختيارات المنصة ثم أكبر خصم.
+  Future<({List<FixedListing> listings, bool hasMore})> fetchDeals({
+    int page = 1,
+    int pageSize = 10,
+  }) async {
+    final response = await _client
+        .get('/listings/fixed/deals/?page=$page&page_size=$pageSize');
+    if (response.statusCode != 200) {
+      return (listings: <FixedListing>[], hasMore: false);
+    }
+    final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+    return (
+      listings: (decoded['results'] as List<dynamic>)
+          .cast<Map<String, dynamic>>()
+          .map(FixedListing.fromJson)
+          .toList(),
+      hasMore: decoded['next'] != null,
+    );
+  }
+
   /// The current user's favorited listings, most recently favorited first.
   /// Same paginated shape as [fetchFixedListingsPaginated] so the favorites
   /// screen can reuse the standard infinite-scroll list-state pattern.
@@ -272,20 +333,47 @@ class ItemService {
     }
   }
 
+  /// كل منتجاتي من `/items/mine/`: كل الصفحات، بلا المحذوفة. كان الجلب من
+  /// قائمة الزوار يقرأ أول 20 فقط ويُرجع المحذوف معها.
   Future<List<Product>> fetchMyItems({
     required String accessToken,
     required int ownerId,
   }) async {
-    final response = await _client.get('/items/?owner=$ownerId');
-
-    if (response.statusCode == 200) {
+    final all = <Product>[];
+    String? path = '/items/mine/?page_size=100';
+    // سقف يحمي من حلقة لا تنتهي إن أعاد الخادم رابطاً خاطئاً: 30 × 100.
+    for (var guard = 0; path != null && guard < 30; guard++) {
+      final response = await _client.get(path);
+      if (response.statusCode != 200) {
+        throw Exception('فشل جلب منتجاتي');
+      }
       final data = jsonDecode(response.body) as Map<String, dynamic>;
-      final results = data['results'] as List<dynamic>;
-      return results
-          .map((item) => Product.fromJson(item as Map<String, dynamic>))
-          .toList();
-    } else {
-      throw Exception('فشل جلب منتجاتي');
+      all.addAll((data['results'] as List<dynamic>)
+          .map((item) => Product.fromJson(item as Map<String, dynamic>)));
+      path = nextPagePath(data['next'] as String?);
+    }
+    return all;
+  }
+
+  /// إيقاف منتج بسعر ثابت عن العرض أو إعادته، ويبقى سعره.
+  Future<({bool success, String message})> setPaused({
+    required int itemId,
+    required bool paused,
+  }) async {
+    final response = await _client.post(
+      '/items/$itemId/set_paused/',
+      body: {'paused': paused},
+    );
+    try {
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final ok = response.statusCode == 200 && data['success'] == true;
+      return (
+        success: ok,
+        message: data['message']?.toString() ??
+            (ok ? 'تم' : 'تعذّر تغيير حالة المنتج'),
+      );
+    } catch (_) {
+      return (success: false, message: 'تعذّر تغيير حالة المنتج');
     }
   }
 
@@ -404,6 +492,7 @@ class ItemService {
     int pageSize = 20,
     FilterParams filters = FilterParams.empty,
     String? search,
+    Map<String, String> extra = const {},
   }) async {
     final params = <String, String>{
       'page': '$page',
@@ -411,6 +500,7 @@ class ItemService {
     };
     params.addAll(filters.toQueryParams());
     if (search != null && search.isNotEmpty) params['search'] = search;
+    params.addAll(extra);
 
     final response =
         await _client.get('/listings/fixed/?${Uri(queryParameters: params).query}');
@@ -522,4 +612,34 @@ class ItemService {
       throw Exception(favorited ? 'فشل إضافة المنتج للمفضلة' : 'فشل إزالة المنتج من المفضلة');
     }
   }
+}
+
+/// رابط الصفحة التالية كما يعيده الخادم (عنوان كامل) محوّلاً إلى مسار يقبله
+/// ApiClient، أو null حين لا صفحة بعدها.
+String? nextPagePath(String? next) {
+  if (next == null || next.isEmpty) return null;
+  final uri = Uri.parse(next);
+  final base = Uri.parse(ApiConfig.baseUrl).path;
+  var path = uri.path;
+  if (base.isNotEmpty && path.startsWith(base)) {
+    path = path.substring(base.length);
+  }
+  if (!path.startsWith('/')) path = '/$path';
+  return uri.hasQuery ? '$path?${uri.query}' : path;
+}
+
+class HomeRecommendations {
+  final List<FixedListing> listings;
+  final bool hasMore;
+  final bool personalized;
+  final List<int> topCategoryIds;
+  const HomeRecommendations({
+    required this.listings,
+    required this.hasMore,
+    required this.personalized,
+    required this.topCategoryIds,
+  });
+
+  static const empty = HomeRecommendations(
+      listings: [], hasMore: false, personalized: false, topCategoryIds: []);
 }

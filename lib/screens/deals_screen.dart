@@ -56,11 +56,14 @@ class _DealsScreenState extends State<DealsScreen> {
       _error = null;
     });
     try {
-      final result = await _service.fetchFixedListingsPaginated(
-        accessToken: token,
-        page: 1,
-        filters: _filters,
-      );
+      // بلا فلتر: صفقات اليوم الحقيقية من الخادم، لا كل المنتجات.
+      final result = widget.filters == null
+          ? await _service.fetchDeals(page: 1, pageSize: 20)
+          : await _service.fetchFixedListingsPaginated(
+              accessToken: token,
+              page: 1,
+              filters: _filters,
+            );
       if (!mounted) return;
       setState(() {
         _listings = result.listings;
@@ -82,11 +85,13 @@ class _DealsScreenState extends State<DealsScreen> {
     final token = context.read<AuthProvider>().accessToken ?? '';
     setState(() => _isLoadingMore = true);
     try {
-      final result = await _service.fetchFixedListingsPaginated(
-        accessToken: token,
-        page: _page + 1,
-        filters: _filters,
-      );
+      final result = widget.filters == null
+          ? await _service.fetchDeals(page: _page + 1, pageSize: 20)
+          : await _service.fetchFixedListingsPaginated(
+              accessToken: token,
+              page: _page + 1,
+              filters: _filters,
+            );
       if (!mounted) return;
       setState(() {
         _listings = [..._listings, ...result.listings];

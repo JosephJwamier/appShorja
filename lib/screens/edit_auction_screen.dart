@@ -4,11 +4,15 @@ import '../models/auction.dart';
 import '../providers/auth_provider.dart';
 import '../services/item_service.dart';
 import '../utils/amount_input.dart';
+import '../utils/formatters.dart';
 
 class EditAuctionScreen extends StatefulWidget {
   final Auction auction;
 
-  const EditAuctionScreen({super.key, required this.auction});
+  /// إعادة طرح مزاد انتهى أو أُلغي بلا مزايدات: الشاشة نفسها بموعد جديد.
+  final bool relist;
+
+  const EditAuctionScreen({super.key, required this.auction, this.relist = false});
 
   @override
   State<EditAuctionScreen> createState() => _EditAuctionScreenState();
@@ -37,6 +41,13 @@ class _EditAuctionScreenState extends State<EditAuctionScreen> {
         TextEditingController(text: amountText(a.bidDeposit));
     _startTime = a.startTime;
     _endTime = a.endTime;
+    if (widget.relist) {
+      // المدة نفسها، تبدأ بعد دقائق: موعده القديم صار في الماضي.
+      final duration = a.endTime.difference(a.startTime);
+      _startTime = DateTime.now().add(const Duration(minutes: 10));
+      _endTime = _startTime.add(
+          duration.inMinutes >= 30 ? duration : const Duration(days: 1));
+    }
   }
 
   @override
@@ -48,10 +59,7 @@ class _EditAuctionScreenState extends State<EditAuctionScreen> {
   }
 
   String _formatDateTime(DateTime dt) {
-    final months = [
-      'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
-      'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'
-    ];
+    const months = iraqiMonthsAr;
     final day = dt.day;
     final month = months[dt.month - 1];
     final year = dt.year;
@@ -87,6 +95,10 @@ class _EditAuctionScreenState extends State<EditAuctionScreen> {
       setState(() => _errorMessage = 'وقت النهاية يجب أن يكون بعد وقت البداية');
       return;
     }
+    if (widget.relist && !_endTime.isAfter(DateTime.now())) {
+      setState(() => _errorMessage = 'اختر وقت نهاية في المستقبل');
+      return;
+    }
 
     setState(() {
       _isLoading = true;
@@ -111,8 +123,8 @@ class _EditAuctionScreenState extends State<EditAuctionScreen> {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('تم حفظ تعديلات المزاد'),
+        SnackBar(
+          content: Text(widget.relist ? 'طُرح المزاد من جديد' : 'تم حفظ تعديلات المزاد'),
           backgroundColor: Colors.green,
         ),
       );
@@ -131,7 +143,7 @@ class _EditAuctionScreenState extends State<EditAuctionScreen> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('تعديل المزاد'),
+          title: Text(widget.relist ? 'أعد طرح المزاد' : 'تعديل المزاد'),
           leading: IconButton(
             icon: const Icon(Icons.arrow_back_ios),
             onPressed: () => Navigator.pop(context),
@@ -275,7 +287,9 @@ class _EditAuctionScreenState extends State<EditAuctionScreen> {
                             ),
                           )
                         : const Icon(Icons.save_outlined),
-                    label: Text(_isLoading ? 'جاري الحفظ...' : 'حفظ التعديلات'),
+                    label: Text(_isLoading
+                        ? 'جاري الحفظ...'
+                        : (widget.relist ? 'اطرحه من جديد' : 'حفظ التعديلات')),
                   ),
                 ),
               ],

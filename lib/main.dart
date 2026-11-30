@@ -13,6 +13,7 @@ import 'providers/notifications_provider.dart';
 import 'providers/chats_provider.dart';
 import 'providers/category_provider.dart';
 import 'providers/home_items_provider.dart';
+import 'providers/home_feed_provider.dart';
 import 'providers/following_provider.dart';
 import 'providers/recommended_items_provider.dart';
 import 'providers/recommended_listings_provider.dart';
@@ -120,6 +121,7 @@ Future<void> main() async {
           ChangeNotifierProvider(create: (_) => LocationProvider()),
           ChangeNotifierProvider(create: (_) => CategoryProvider()),
           ChangeNotifierProvider(create: (_) => HomeItemsProvider()),
+          ChangeNotifierProvider(create: (_) => HomeFeedProvider()),
           ChangeNotifierProvider(create: (_) => FollowingProvider()),
           ChangeNotifierProvider(create: (_) => RecommendedItemsProvider()),
           ChangeNotifierProvider(create: (_) => RecommendedListingsProvider()),
@@ -237,6 +239,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
       context.read<StoreProvider>().clearForSignOut();
       context.read<ReelsProvider>().clearForSignOut();
       context.read<LedgerProvider>().clear();
+      context.read<HomeFeedProvider>().clear();
     }
     _wasLoggedIn = loggedIn;
   }

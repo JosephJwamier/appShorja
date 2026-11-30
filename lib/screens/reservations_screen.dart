@@ -28,7 +28,9 @@ import 'reservation_detail_screen.dart';
 import 'wallet_screen.dart';
 
 class ReservationsScreen extends StatefulWidget {
-  const ReservationsScreen({super.key});
+  /// 0 «حجزت عليها»، 1 «منتجاتي المحجوزة» (من لوحة متجري).
+  final int initialTab;
+  const ReservationsScreen({super.key, this.initialTab = 0});
 
   @override
   State<ReservationsScreen> createState() => _ReservationsScreenState();
@@ -65,7 +67,8 @@ class _ReservationsScreenState extends State<ReservationsScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(
+        length: 2, vsync: this, initialIndex: widget.initialTab.clamp(0, 1));
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
