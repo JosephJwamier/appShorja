@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:marketplace_app/utils/bidi.dart';
 import 'package:marketplace_app/widgets/product/variant_builder.dart';
 
 void main() {
@@ -52,14 +53,14 @@ void main() {
       );
       expect(
         VariantDraft(options: [OptionDraft(name: 'A')]).validate(),
-        'الخيار "A" بلا قيم',
+        'الخيار "${isolate('A')}" بلا قيم',
       );
       expect(
         VariantDraft(options: [
           OptionDraft(name: 'A', values: ['1']),
           OptionDraft(name: 'A', values: ['2']),
         ]).validate(),
-        'اسم الخيار "A" مكرّر',
+        'اسم الخيار "${isolate('A')}" مكرّر',
       );
       final ok = VariantDraft(options: [OptionDraft(name: 'A', values: ['1'])]);
       expect(ok.validate(), 'أدخل كمية لمجموعة واحدة على الأقل');

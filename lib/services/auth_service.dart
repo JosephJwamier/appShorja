@@ -67,6 +67,7 @@ class AuthService {
     required String phone,
     required String password,
     required String password2,
+    String gender = '',
   }) async {
     final response = await _client.post(
       '/auth/register/',
@@ -77,6 +78,7 @@ class AuthService {
         'phone': phone,
         'password': password,
         'password2': password2,
+        if (gender.isNotEmpty) 'gender': gender,
       },
       auth: false,
     );
@@ -149,6 +151,7 @@ class AuthService {
     String? phone,
     String? bio,
     DateTime? dateOfBirth,
+    String? gender,
     XFile? avatar,
     Map<String, String> proof = const {},
   }) async {
@@ -163,6 +166,7 @@ class AuthService {
     if (email != null) request.fields['email'] = email;
     if (phone != null) request.fields['phone'] = phone;
     if (bio != null) request.fields['bio'] = bio;
+    if (gender != null) request.fields['gender'] = gender;
     if (dateOfBirth != null) {
       request.fields['date_of_birth'] =
           dateOfBirth.toIso8601String().split('T').first;

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/product.dart';
 import '../services/item_service.dart';
+import '../utils/error_text.dart';
 
 class MyItemsProvider extends ChangeNotifier {
   final ItemService _itemService = ItemService();
@@ -9,14 +10,21 @@ class MyItemsProvider extends ChangeNotifier {
   bool _isLoading = false;
   String? _errorMessage;
 
+  /// رقم آخر تحميل بدأ. «منتجاتي» و«متجري» والبيع السريع وشاشة التعديل
+  /// كلها تطلب التحميل، وقد يتداخل طلبان: ما يصل من طلب أقدم لا يكتب فوق
+  /// الأحدث، ولا يُطفئ مؤشر التحميل وطلب أحدث ما زال جارياً.
+  int _generation = 0;
+
   /// يُمسح عند الخروج: ما كان لهذا الحساب لا يبقى على الشاشة لمن
-  /// يمسك الهاتف بعده (AuthGate._onAuthChanged).
+  /// يمسك الهاتف بعده (AuthGate._onAuthChanged). ويُبطل تحميلاً جارياً،
+  /// وإلا رجعت منتجات الحساب السابق بعد الخروج بلحظة.
   void clearForSignOut() {
+    _generation++;
     _items = [];
     _errorMessage = null;
+    _isLoading = false;
     notifyListeners();
   }
-
 
   List<Product> get items => _items;
   bool get isLoading => _isLoading;
@@ -26,20 +34,36 @@ class MyItemsProvider extends ChangeNotifier {
     required String accessToken,
     required int ownerId,
   }) async {
+    final generation = ++_generation;
+    // أول تحميل: تظهر الصفحة الأولى فور وصولها ثم تكتمل. التحديث يُبقي
+    // القائمة الحالية حتى تصل كلها، فلا تنكمش إلى مئة ثم تطول من جديد.
+    final firstLoad = _items.isEmpty;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      _items = await _itemService.fetchMyItems(
+      final items = await _itemService.fetchMyItems(
         accessToken: accessToken,
         ownerId: ownerId,
+        onPage: firstLoad
+            ? (soFar) {
+                if (generation != _generation) return;
+                _items = soFar;
+                notifyListeners();
+              }
+            : null,
       );
+      if (generation != _generation) return;
+      _items = items;
     } catch (e) {
-      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      if (generation != _generation) return;
+      _errorMessage = errorText(e);
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (generation == _generation) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/listing.dart';
 import '../services/item_service.dart';
+import '../utils/error_text.dart';
 
 /// Infinite-scroll pagination for the "عرض الكل" recommended-listings screen.
 /// Same reset/loadMore/generation-guard shape as [HomeItemsProvider] — kept
@@ -77,7 +78,7 @@ class RecommendedListingsProvider extends ChangeNotifier {
       _hasMore = result.hasMore;
     } catch (e) {
       if (gen != _generation) return;
-      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _errorMessage = errorText(e);
     } finally {
       if (gen == _generation && page == 1) {
         _isLoading = false;

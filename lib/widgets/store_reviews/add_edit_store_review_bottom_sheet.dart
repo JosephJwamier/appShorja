@@ -5,6 +5,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/store_review_provider.dart';
 import '../../theme/app_colors.dart';
 import '../reviews/star_rating_widget.dart';
+import '../../utils/error_text.dart';
 
 class AddEditStoreReviewBottomSheet extends StatefulWidget {
   final StoreReview? existing;
@@ -97,7 +98,7 @@ class _AddEditStoreReviewBottomSheetState
       }
       setState(() {
         _isSubmitting = false;
-        _error = msg;
+        _error = errorText(e);
       });
     }
   }

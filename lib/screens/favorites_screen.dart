@@ -8,6 +8,7 @@ import '../theme/app_colors.dart';
 import '../widgets/home/home_product_card.dart';
 import '../widgets/reels/reel_grid_tile.dart';
 import 'reels/reel_list_viewer_screen.dart';
+import '../utils/error_text.dart';
 
 /// شاشة «المفضلة» — ما حفظه المستخدم بنفسه، على تبويبين: المنتجات والريلز.
 ///
@@ -131,7 +132,7 @@ class _FavoriteProductsTabState extends State<_FavoriteProductsTab>
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString().replaceFirst('Exception: ', '');
+        _error = errorText(e);
         _isLoading = false;
       });
     }
@@ -176,7 +177,7 @@ class _FavoriteProductsTabState extends State<_FavoriteProductsTab>
       setState(() => _listings.insert(index, listing));
       messenger.showSnackBar(
         SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          content: Text(errorText(e)),
           backgroundColor: AppColors.error,
         ),
       );

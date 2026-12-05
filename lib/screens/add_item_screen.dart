@@ -12,6 +12,10 @@ import '../features/location/providers/location_provider.dart';
 import '../features/location/screens/add_edit_location_screen.dart';
 import '../theme/app_colors.dart';
 import '../widgets/product/variant_builder.dart';
+import '../widgets/product/abroad_shipping_fields.dart';
+import '../utils/error_text.dart';
+import '../utils/item_condition.dart';
+import '../utils/bidi.dart';
 
 class AddItemScreen extends StatefulWidget {
   const AddItemScreen({super.key});
@@ -35,6 +39,7 @@ class _AddItemScreenState extends State<AddItemScreen> {
   // the plain quantity field is replaced — the server derives the total.
   bool _hasOptions = false;
   final _variantDraft = VariantDraft();
+  final _abroadDraft = AbroadDraft();
   bool _isLoading = false;
   String? _errorMessage;
 
@@ -52,16 +57,6 @@ class _AddItemScreenState extends State<AddItemScreen> {
   // Location
   int? _selectedLocationId;
   String? _selectedLocationAddress;
-
-  // أربع بدل خمس. «جيد/مقبول/ضعيف» كانت تطلب من البائع حكماً بدقة لا
-  // يملكها ولا يستطيع المشتري التحقق منه — والفرق بينها رأي لا وصف.
-  // و«غير معلوم» يعترف بالحالة الشائعة: بضاعة جملة لم تُفحص قطعة قطعة.
-  static const _conditions = [
-    {'value': 'new', 'label': 'جديد'},
-    {'value': 'like_new', 'label': 'شبه جديد'},
-    {'value': 'used', 'label': 'مستعمل'},
-    {'value': 'unknown', 'label': 'غير معلوم'},
-  ];
 
   // يحدّد عدد المنتجات القابلة لدمجها بشحنة توصيل واحدة برسم واحد.
   static const _packageSizes = [
@@ -140,6 +135,7 @@ class _AddItemScreenState extends State<AddItemScreen> {
     _descriptionController.dispose();
     _quantityController.dispose();
     _warrantyDaysController.dispose();
+    _abroadDraft.dispose();
     super.dispose();
   }
 
@@ -358,6 +354,11 @@ class _AddItemScreenState extends State<AddItemScreen> {
         return;
       }
     }
+    final abroadProblem = _abroadDraft.validate();
+    if (abroadProblem != null) {
+      setState(() => _errorMessage = abroadProblem);
+      return;
+    }
 
     setState(() {
       _isLoading = true;
@@ -383,6 +384,7 @@ class _AddItemScreenState extends State<AddItemScreen> {
         locationId: _selectedLocationId,
         options: _hasOptions ? _variantDraft.optionsJson() : null,
         variants: _hasOptions ? _variantDraft.variantsJson() : null,
+        abroadFields: _abroadDraft.enabled ? _abroadDraft.toFields() : null,
       );
 
       if (!mounted) return;
@@ -398,7 +400,7 @@ class _AddItemScreenState extends State<AddItemScreen> {
       );
     } catch (e) {
       setState(() {
-        _errorMessage = e.toString().replaceFirst('Exception: ', '');
+        _errorMessage = errorText(e);
         _isLoading = false;
       });
     }
@@ -459,14 +461,10 @@ class _AddItemScreenState extends State<AddItemScreen> {
                   labelText: 'الحالة',
                   border: OutlineInputBorder(),
                 ),
-                items: _conditions
-                    .map(
-                      (c) => DropdownMenuItem(
-                        value: c['value']!,
-                        child: Text(c['label']!),
-                      ),
-                    )
-                    .toList(),
+                items: [
+                  for (final c in kConditionLabels.entries)
+                    DropdownMenuItem(value: c.key, child: Text(c.value)),
+                ],
                 onChanged: (value) {
                   if (value != null) setState(() => _condition = value);
                 },
@@ -546,6 +544,11 @@ class _AddItemScreenState extends State<AddItemScreen> {
                     return null;
                   },
                 ),
+              const SizedBox(height: 16),
+              AbroadShippingFields(
+                draft: _abroadDraft,
+                onChanged: () => setState(() {}),
+              ),
               const SizedBox(height: 24),
               const Text(
                 'الصور',
@@ -765,7 +768,7 @@ class _ItemLocationSheet extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(
                         horizontal: 12, vertical: 8),
                     itemCount: provider.myLocations.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    separatorBuilder: (_, _) => const Divider(height: 1),
                     itemBuilder: (_, i) {
                       final loc = provider.myLocations[i];
                       return ListTile(
@@ -780,6 +783,7 @@ class _ItemLocationSheet extends StatelessWidget {
                               color: AppColors.primary, size: 20),
                         ),
                         title: Text(loc.name,
+                            textDirection: titleDirectionOf(loc.name),
                             style: const TextStyle(
                                 fontWeight: FontWeight.w600)),
                         subtitle: Text(

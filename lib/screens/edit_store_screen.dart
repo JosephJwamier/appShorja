@@ -12,6 +12,7 @@ import '../models/store.dart';
 import '../providers/auth_provider.dart';
 import '../providers/store_provider.dart';
 import '../theme/app_colors.dart';
+import '../utils/bidi.dart';
 
 class EditStoreScreen extends StatefulWidget {
   final Store store;
@@ -509,6 +510,7 @@ class _StoreLocationSheet extends StatelessWidget {
                               color: AppColors.primary, size: 20),
                         ),
                         title: Text(loc.name,
+                            textDirection: titleDirectionOf(loc.name),
                             style: const TextStyle(
                                 fontWeight: FontWeight.w600)),
                         subtitle: Text(

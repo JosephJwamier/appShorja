@@ -148,10 +148,14 @@ class ReservationService {
     int? couponCollectionId,
     int? deliveryLocationId,
     int? offerMessageId,
+    /// The buyer ticked the «طلب مسبق» box (AbroadTerms). Required by the
+    /// server for an item shipped from abroad.
+    bool abroadTermsAccepted = false,
   }) async {
     final response = await _client.post(
       '/reservations/create_reservation/',
       body: {
+        if (abroadTermsAccepted) 'abroad_terms_accepted': true,
         'item_id': itemId,
         'variant_id': ?variantId,
         'quantity': quantity,

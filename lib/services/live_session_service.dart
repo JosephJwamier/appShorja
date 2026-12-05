@@ -6,6 +6,7 @@ import '../models/live_session.dart';
 import '../models/live_comment.dart';
 import '../models/live_session_viewer.dart';
 import '../config/api_config.dart';
+import '../utils/error_text.dart';
 import 'api_client.dart';
 
 /// Talks to the Django backend's live-shopping endpoints
@@ -276,7 +277,7 @@ class LiveSessionService {
   /// evidence. Takes raw bytes rather than an XFile so there's no risk of
   /// double-reading a wrapper whose name/mimeType metadata isn't guaranteed
   /// to propagate into the multipart part Django expects as a real file.
-  Future<({bool success, String message})> reserveItem({
+  Future<LiveReserveResult> reserveItem({
     required String accessToken,
     required int sessionId,
     required int queueItemId,
@@ -303,9 +304,14 @@ class LiveSessionService {
       contentType: MediaType('image', 'png'),
     ));
 
-    final streamedResponse = await ApiClient.instance.sendMultipart(request);
-    final response = await http.Response.fromStream(streamedResponse);
-    return _parseSuccessMessage(response);
+    try {
+      final streamedResponse = await ApiClient.instance.sendMultipart(request);
+      final response = await http.Response.fromStream(streamedResponse);
+      return LiveReserveResult.parse(response.statusCode, response.body);
+    } catch (e) {
+      // انقطاع أو مهلة: يُقال للمشتري، لا يبقى الزر يدور إلى الأبد.
+      return LiveReserveResult(success: false, message: errorText(e));
+    }
   }
 
   Future<({bool success, int likesCount})> likeSession({
@@ -493,10 +499,78 @@ class LiveSessionService {
     if (errors is Map && errors.isNotEmpty) {
       return errors.entries.map((e) {
         final value = e.value is List ? (e.value as List).join('، ') : e.value.toString();
-        return '${e.key}: $value';
+        // The value alone: the key is an English field name.
+        return value;
       }).join(' — ');
     }
     if (errors is String && errors.isNotEmpty) return errors;
     return null;
+  }
+}
+
+/// جواب الحجز من البث.
+///
+/// [code] يميّز الخطأين اللذين لهما علاج في النافذة نفسها بدل رسالة:
+/// `insufficient_balance` — شحن المحفظة، ومعه المستحق والرصيد وما ينقص؛
+/// و`not_enough_stock` — تقليل الكمية، ومعه ما بقي.
+class LiveReserveResult {
+  final bool success;
+  final String message;
+  final String? code;
+
+  /// المستحق الآن (العربون أو الثمن كاملاً) ورصيد المحفظة وما ينقصه.
+  final double? required;
+  final double? available;
+  final double? missing;
+
+  /// ما بقي من القطعة حين طُلب أكثر منه.
+  final int? availableQuantity;
+
+  const LiveReserveResult({
+    required this.success,
+    required this.message,
+    this.code,
+    this.required,
+    this.available,
+    this.missing,
+    this.availableQuantity,
+  });
+
+  bool get isShortOfMoney => code == 'insufficient_balance';
+  bool get isShortOfStock => code == 'not_enough_stock';
+
+  static double? _money(Object? v) => v == null ? null : double.tryParse(v.toString());
+
+  factory LiveReserveResult.parse(int statusCode, String body) {
+    final Map<String, dynamic> data;
+    try {
+      data = jsonDecode(body) as Map<String, dynamic>;
+    } catch (_) {
+      return const LiveReserveResult(
+          success: false, message: 'استجابة غير متوقّعة من الخادم');
+    }
+    final success = (statusCode == 200 || statusCode == 201) &&
+        (data['success'] as bool? ?? false);
+    final code = data['code'] as String?;
+    // تفاصيل الحقول تشرح الرفض أكثر من «بيانات غير صالحة»؛ أما الخطأ
+    // المرمَّز فرسالته هي المقصودة.
+    final errors = data['errors'];
+    String? detail;
+    if (code == null && errors is Map && errors.isNotEmpty) {
+      detail = errors.values
+          .map((v) => v is List ? v.join('، ') : v.toString())
+          .join(' — ');
+    }
+    return LiveReserveResult(
+      success: success,
+      message: detail ??
+          data['message'] as String? ??
+          (success ? 'تم الحجز' : 'تعذّر الحجز'),
+      code: code,
+      required: _money(data['required']),
+      available: _money(data['available']),
+      missing: _money(data['missing']),
+      availableQuantity: data['available_quantity'] as int?,
+    );
   }
 }

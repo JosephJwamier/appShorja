@@ -4,6 +4,7 @@ import '../models/location_model.dart';
 import '../providers/location_provider.dart';
 import 'add_edit_location_screen.dart';
 import '../../../theme/app_colors.dart';
+import '../../../utils/bidi.dart';
 
 /// A delivery/pickup location chosen for an order or reservation — always
 /// backed by one of the buyer's saved [LocationModel] entries (free-form map
@@ -111,7 +112,7 @@ class _LocationPickerSheet extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(
                         horizontal: 12, vertical: 8),
                     itemCount: provider.myLocations.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    separatorBuilder: (_, _) => const Divider(height: 1),
                     itemBuilder: (_, i) {
                       final loc = provider.myLocations[i];
                       return ListTile(
@@ -126,6 +127,7 @@ class _LocationPickerSheet extends StatelessWidget {
                               color: AppColors.primary, size: 20),
                         ),
                         title: Text(loc.name,
+                            textDirection: titleDirectionOf(loc.name),
                             style:
                                 const TextStyle(fontWeight: FontWeight.w600)),
                         subtitle: Text(

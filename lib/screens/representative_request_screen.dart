@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../services/notification_service.dart';
 import '../services/representative_service.dart';
+import '../utils/error_text.dart';
+import '../utils/bidi.dart';
 
 class RepresentativeRequestScreen extends StatefulWidget {
   final int itemId;
@@ -87,7 +89,7 @@ class _RepresentativeRequestScreenState
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = e.toString().replaceFirst('Exception: ', '');
+        _errorMessage = errorText(e);
         _isSubmitting = false;
       });
     }
@@ -122,7 +124,7 @@ class _RepresentativeRequestScreenState
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'تطلب أن تكون مندوباً لـ "${widget.itemTitle}"',
+                        'تطلب أن تكون مندوباً لـ "${isolate(widget.itemTitle)}"',
                       ),
                     ),
                   ],

@@ -18,6 +18,7 @@ import '../../../screens/item_from_map_screen.dart';
 import 'widgets/store_marker_widget.dart';
 import 'widgets/item_marker_widget.dart';
 import '../services/gps_service.dart';
+import '../../../utils/bidi.dart';
 
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key});
@@ -749,6 +750,7 @@ class _GovernorateSearchBar extends StatelessWidget {
                       ),
                       title: Text(
                         g.name,
+                        textDirection: titleDirectionOf(g.name),
                         style: const TextStyle(fontSize: 14),
                       ),
                       onTap: () => onSelectedOption(g),

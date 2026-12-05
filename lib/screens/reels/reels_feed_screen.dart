@@ -20,6 +20,7 @@ import '../product_details_screen.dart';
 import '../store_profile_screen.dart';
 import 'my_reels_screen.dart';
 import '../create_store_screen.dart';
+import '../../utils/error_text.dart';
 
 /// Public TikTok/Reels-style feed. Video playback, the controller window and
 /// the mute preference all live in [ReelVideoPager]; what's left here is what
@@ -201,7 +202,7 @@ class _ReelsFeedScreenState extends State<ReelsFeedScreen>
       if (!mounted) return;
       provider.applySaveUpdate(reel.id, wasSaved);
       messenger.showSnackBar(
-        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+        SnackBar(content: Text(errorText(e))),
       );
     }
   }

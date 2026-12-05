@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:marketplace_app/widgets/app_network_image.dart';
 import '../../models/live_session.dart';
 import '../../theme/app_colors.dart';
+import '../../utils/bidi.dart';
 
 /// Discovery-grid card for a live session — thumbnail, LIVE badge, viewer
 /// count, likes, and store name. Tap opens the viewer screen.
@@ -40,7 +41,7 @@ class LiveSessionCard extends StatelessWidget {
                       ? AppNetworkImage(
                           session.thumbnailUrl!,
                           fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => _placeholder(),
+                          errorBuilder: (_, _, _) => _placeholder(),
                         )
                       : _placeholder(),
                   Positioned(
@@ -74,6 +75,7 @@ class LiveSessionCard extends StatelessWidget {
                 children: [
                   Text(
                     session.title,
+                    textDirection: titleDirectionOf(session.title),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.right,
@@ -82,6 +84,7 @@ class LiveSessionCard extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     session.store.name,
+                    textDirection: titleDirectionOf(session.store.name),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.right,

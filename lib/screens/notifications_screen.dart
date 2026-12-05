@@ -8,6 +8,8 @@ import '../theme/app_colors.dart';
 import '../utils/formatters.dart';
 import 'reservations_screen.dart';
 import '../services/notification_navigator.dart';
+import '../utils/error_text.dart';
+import '../widgets/text_controller_scope.dart';
 
 class NotificationsScreen extends StatelessWidget {
   const NotificationsScreen({super.key});
@@ -33,6 +35,12 @@ class NotificationsScreen extends StatelessWidget {
       case 'delivery_refused':
       case 'delivery_return_scheduled': return Icons.assignment_return_outlined;
       case 'refund_processed': return Icons.replay_outlined;
+      case 'abroad_shipped':
+      case 'abroad_ship_reminder': return Icons.flight_takeoff_rounded;
+      case 'abroad_arrived': return Icons.flight_land_rounded;
+      case 'abroad_not_shipped':
+      case 'abroad_due': return Icons.schedule_rounded;
+      case 'abroad_late': return Icons.replay_outlined;
       case 'representative_request':
       case 'representative_accepted':
       case 'representative_rejected':
@@ -65,7 +73,7 @@ class NotificationsScreen extends StatelessWidget {
       await provider.markRead(n.id);
     } catch (e) {
       messenger.showSnackBar(SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          content: Text(errorText(e)),
           backgroundColor: AppColors.error));
     }
   }
@@ -86,7 +94,7 @@ class NotificationsScreen extends StatelessWidget {
       await provider.markRead(n.id);
     } catch (e) {
       messenger.showSnackBar(SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          content: Text(errorText(e)),
           backgroundColor: AppColors.error));
     }
   }
@@ -95,47 +103,49 @@ class NotificationsScreen extends StatelessWidget {
       BuildContext context, NotificationsProvider provider, AppNotification n) async {
     final deliveryOrderId = int.tryParse(n.data['delivery_order_id']?.toString() ?? '');
     if (deliveryOrderId == null) return;
-    final reasonController = TextEditingController();
-    final confirm = await showDialog<bool>(
+    // null = تراجع؛ نصّ (قد يكون فارغاً) = رفض الاستلام بهذا الوصف.
+    final reason = await showDialog<String>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('رفض استلام المنتج'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'إذا كانت لديك مشكلة حقيقية بالمنتج، اكتبها أدناه — ستتم مراجعتها من فريق الدعم وقد تسترد كامل مبلغك.',
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: reasonController,
-              decoration: const InputDecoration(
-                labelText: 'وصف المشكلة (اختياري)',
-                border: OutlineInputBorder(),
+      builder: (ctx) => TextControllerScope(
+        builder: (ctx, reasonController) => AlertDialog(
+          title: const Text('رفض استلام المنتج'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'إذا كانت لديك مشكلة حقيقية بالمنتج، اكتبها أدناه — ستتم مراجعتها من فريق الدعم وقد تسترد كامل مبلغك.',
               ),
-              maxLines: 2,
+              const SizedBox(height: 10),
+              TextField(
+                controller: reasonController,
+                decoration: const InputDecoration(
+                  labelText: 'وصف المشكلة (اختياري)',
+                  border: OutlineInputBorder(),
+                ),
+                maxLines: 2,
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'بدون وصف مشكلة، سيُعتبر رفضاً بلا سبب: يُخصَم العربون (وأجور التوصيل إن دفعتها كاملة)، ويُعاد الباقي بعد استلام الشركة للمنتج منك.',
+                style: TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('تراجع'),
             ),
-            const SizedBox(height: 10),
-            const Text(
-              'بدون وصف مشكلة، سيُعتبر رفضاً بلا سبب: يُخصَم العربون (وأجور التوصيل إن دفعتها كاملة)، ويُعاد الباقي بعد استلام الشركة للمنتج منك.',
-              style: TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, reasonController.text.trim()),
+              child: const Text('رفض الاستلام', style: TextStyle(color: AppColors.error)),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('تراجع'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('رفض الاستلام', style: TextStyle(color: AppColors.error)),
-          ),
-        ],
       ),
     );
-    if (confirm != true || !context.mounted) return;
+    if (reason == null || !context.mounted) return;
 
     final auth = Provider.of<AuthProvider>(context, listen: false);
     final messenger = ScaffoldMessenger.of(context);
@@ -143,14 +153,14 @@ class NotificationsScreen extends StatelessWidget {
       final message = await DeliveryService().refuseReceipt(
         accessToken: auth.accessToken!,
         deliveryOrderId: deliveryOrderId,
-        reason: reasonController.text.trim(),
+        reason: reason,
       );
       messenger.showSnackBar(SnackBar(
           content: Text(message), backgroundColor: AppColors.success));
       await provider.markRead(n.id);
     } catch (e) {
       messenger.showSnackBar(SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          content: Text(errorText(e)),
           backgroundColor: AppColors.error));
     }
   }
@@ -279,7 +289,8 @@ class NotificationsScreen extends StatelessWidget {
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  // يمين: التطبيق كله من اليمين الآن.
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Row(
                                       children: [

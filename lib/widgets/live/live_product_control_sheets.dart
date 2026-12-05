@@ -5,6 +5,8 @@ import '../../services/live_session_service.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/formatters.dart';
 import '../../utils/amount_input.dart';
+import '../../utils/error_text.dart';
+import '../../utils/bidi.dart';
 
 /// "Show a product" controls shared by the store owner's broadcast screen
 /// and a session moderator's viewer screen (see LiveViewerScreen) — both
@@ -74,7 +76,7 @@ class _LiveCatalogSheetState extends State<LiveCatalogSheet> {
       );
       if (mounted) setState(() => _entries = entries);
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = errorText(e));
     }
   }
 
@@ -130,7 +132,7 @@ class _LiveCatalogSheetState extends State<LiveCatalogSheet> {
                 leading: entry.imageUrl != null
                     ? CircleAvatar(backgroundImage: CachedNetworkImageProvider(entry.imageUrl!))
                     : const CircleAvatar(child: Icon(Icons.inventory_2_outlined)),
-                title: Text(entry.title, textAlign: TextAlign.right),
+                title: Text(entry.title, textDirection: titleDirectionOf(entry.title), textAlign: TextAlign.right),
                 subtitle: Text(
                   entry.suggestedPrice != null
                       ? '${formatIqd(entry.suggestedPrice!)} — الكمية ${entry.quantity}'

@@ -6,6 +6,8 @@ import '../services/store_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/formatters.dart';
 import 'account_settings_screen.dart';
+import '../utils/error_text.dart';
+import '../utils/bidi.dart';
 
 const _months = [
   'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
@@ -51,7 +53,7 @@ class _MyCouponsScreenState extends State<MyCouponsScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString().replaceFirst('Exception: ', '');
+          _error = errorText(e);
           _loading = false;
         });
       }
@@ -166,7 +168,7 @@ class _MyCouponsScreenState extends State<MyCouponsScreen> {
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
               ),
-              Icon(Icons.chevron_left, color: AppColors.primary),
+              Icon(Icons.chevron_right, color: AppColors.primary),
             ],
           ),
         ),
@@ -227,6 +229,7 @@ class _MyCouponsScreenState extends State<MyCouponsScreen> {
             if (c.coupon.storeName.isNotEmpty)
               Text(
                 c.coupon.storeName,
+                textDirection: titleDirectionOf(c.coupon.storeName),
                 textAlign: TextAlign.right,
                 style: const TextStyle(
                     fontSize: 15,

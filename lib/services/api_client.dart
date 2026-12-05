@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 import '../config/api_config.dart';
 
@@ -33,6 +34,17 @@ class SessionExpiredException implements Exception {
 class ApiClient {
   ApiClient._();
   static final ApiClient instance = ApiClient._();
+
+  /// اتصال واحد يعيش مع التطبيق. `http.get` المباشر يفتح اتصالاً ويغلقه في
+  /// كل طلب، فيعيد مصافحة TLS كاملة (رحلتان أو ثلاث إلى الخادم) قبل كل
+  /// طلب، والرئيسية وحدها ترسل عدة طلبات. هنا يبقى الاتصال مفتوحاً ويُعاد
+  /// استعماله، ويُغلق من جهتنا بعد 15 ثانية خمول قبل أن يغلقه الخادم.
+  http.Client _http = http.Client();
+
+  /// للاختبارات وحدها: الاتصال المشترك يُنشأ مرّة، فلا يراه `http.runWithClient`
+  /// ولا `HttpOverrides` إن بدأ قبلهما. الاختبار يعطيه بديله صراحةً.
+  @visibleForTesting
+  set httpClient(http.Client client) => _http = client;
 
   String? Function()? _getAccessToken;
   String? Function()? _getRefreshToken;
@@ -157,7 +169,7 @@ class ApiClient {
       final token = _getAccessToken?.call() ?? '';
       if (token.isNotEmpty) copy.headers['Authorization'] = 'Bearer $token';
       try {
-        return await copy.send().timeout(_uploadTimeout);
+        return await _http.send(copy).timeout(_uploadTimeout);
       } on SocketException {
         throw const NoConnectionException();
       } on TimeoutException {
@@ -202,21 +214,21 @@ class ApiClient {
     try {
       switch (method) {
         case 'GET':
-          return await http.get(uri, headers: headers).timeout(_timeout);
+          return await _http.get(uri, headers: headers).timeout(_timeout);
         case 'POST':
-          return await http
+          return await _http
               .post(uri, headers: headers, body: encodedBody)
               .timeout(_timeout);
         case 'PATCH':
-          return await http
+          return await _http
               .patch(uri, headers: headers, body: encodedBody)
               .timeout(_timeout);
         case 'PUT':
-          return await http
+          return await _http
               .put(uri, headers: headers, body: encodedBody)
               .timeout(_timeout);
         case 'DELETE':
-          return await http
+          return await _http
               .delete(uri, headers: headers, body: encodedBody)
               .timeout(_timeout);
         default:
@@ -248,7 +260,7 @@ class ApiClient {
     final refreshToken = _getRefreshToken?.call();
     if (refreshToken == null) return false;
     try {
-      final response = await http.post(
+      final response = await _http.post(
         Uri.parse('${ApiConfig.baseUrl}/auth/token/refresh/'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'refresh': refreshToken}),

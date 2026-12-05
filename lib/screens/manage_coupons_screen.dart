@@ -7,6 +7,8 @@ import '../services/store_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/formatters.dart';
 import '../utils/amount_input.dart';
+import '../utils/error_text.dart';
+import '../utils/bidi.dart';
 
 const _months = [
   'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
@@ -56,7 +58,7 @@ class _ManageCouponsScreenState extends State<ManageCouponsScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString().replaceFirst('Exception: ', '');
+          _error = errorText(e);
           _loading = false;
         });
       }
@@ -80,7 +82,7 @@ class _ManageCouponsScreenState extends State<ManageCouponsScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('حذف الكوبون'),
-        content: Text('هل تريد حذف الكوبون "${coupon.code}"؟'),
+        content: Text('هل تريد حذف الكوبون "${isolate(coupon.code)}"؟'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -256,7 +258,7 @@ class _ManageCouponsScreenState extends State<ManageCouponsScreen> {
             const SizedBox(height: 4),
             Text(
               c.description,
-              textAlign: TextAlign.right,
+              textDirection: textDirectionOf(c.description),
               style: const TextStyle(
                   fontSize: 12, color: AppColors.onSurfaceVariant),
             ),

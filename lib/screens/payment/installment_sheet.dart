@@ -6,6 +6,8 @@ import '../../models/reservation.dart';
 import '../../services/installment_service.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/formatters.dart';
+import '../../utils/error_text.dart';
+import '../../utils/bidi.dart';
 
 /// شراء بالتقسيط: رقم البطاقة، ثم الجدول، ثم التأكيد.
 ///
@@ -87,7 +89,7 @@ class _InstallmentSheetState extends State<_InstallmentSheet> {
       if (mounted) setState(() => _refusal = e.message);
     } catch (e) {
       if (mounted) {
-        setState(() => _refusal = e.toString().replaceFirst('Exception: ', ''));
+        setState(() => _refusal = errorText(e));
       }
     } finally {
       if (mounted) setState(() => _checking = false);
@@ -117,7 +119,7 @@ class _InstallmentSheetState extends State<_InstallmentSheet> {
       if (!mounted) return;
       setState(() {
         _confirming = false;
-        _refusal = e.toString().replaceFirst('Exception: ', '');
+        _refusal = errorText(e);
       });
     }
   }
@@ -169,6 +171,7 @@ class _InstallmentSheetState extends State<_InstallmentSheet> {
                           ),
                           Text(
                             widget.reservation.item.title,
+                            textDirection: titleDirectionOf(widget.reservation.item.title),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -389,7 +392,7 @@ class _InstallmentSheetState extends State<_InstallmentSheet> {
           if (quote.cardHolderName.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(
-              '${quote.cardHolderName} — بطاقة ****${quote.cardLast4}',
+              '${isolate(quote.cardHolderName)} — بطاقة ****${quote.cardLast4}',
               style: const TextStyle(
                   fontSize: 12, color: AppColors.onPrimaryFixedVariant),
             ),

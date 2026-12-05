@@ -3,6 +3,7 @@ import 'package:marketplace_app/widgets/app_network_image.dart';
 import '../../models/nearby_item_model.dart';
 import '../../../../theme/app_colors.dart';
 import '../../../../utils/formatters.dart';
+import '../../../../utils/bidi.dart';
 
 // ── Triangle pin painter ──────────────────────────────────────────────────────
 class _PinPainter extends CustomPainter {
@@ -284,7 +285,7 @@ class ItemClusterSheet extends StatelessWidget {
               padding:
                   const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               itemCount: items.length,
-              separatorBuilder: (_, __) => const Divider(height: 1),
+              separatorBuilder: (_, _) => const Divider(height: 1),
               itemBuilder: (context, i) => _ItemRow(
                 item: items[i],
                 onTap: () => onViewDetails(items[i]),
@@ -345,6 +346,7 @@ class _ItemRow extends StatelessWidget {
                 children: [
                   Text(
                     item.title,
+                    textDirection: titleDirectionOf(item.title),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -379,7 +381,7 @@ class _ItemRow extends StatelessWidget {
               ),
             ),
             if (showArrow)
-              const Icon(Icons.chevron_left_rounded,
+              const Icon(Icons.chevron_right_rounded,
                   color: AppColors.primary, size: 22),
           ],
         ),
@@ -406,9 +408,10 @@ class _ConditionBadge extends StatelessWidget {
     switch (condition) {
       case 'new': return Colors.green.shade700;
       case 'like_new': return Colors.teal.shade700;
-      case 'good': return Colors.blue.shade700;
-      case 'fair': return Colors.orange.shade700;
-      default: return Colors.red.shade700;
+      case 'used': return Colors.blue.shade700;
+      // «غير معلوم» ليس عيباً في المنتج، فلا يُلوَّن بالأحمر كما كانت
+      // «مستعمل» تُلوَّن حين لم تكن في القائمة.
+      default: return Colors.blueGrey.shade600;
     }
   }
 

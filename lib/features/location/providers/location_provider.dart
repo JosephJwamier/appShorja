@@ -4,6 +4,7 @@ import '../models/nearby_item_model.dart';
 import '../models/nearby_store_model.dart';
 import '../services/location_api_service.dart';
 import '../services/gps_service.dart';
+import '../../../utils/error_text.dart';
 
 enum MapFilter { stores, items, both }
 
@@ -231,5 +232,5 @@ class LocationProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  String _msg(Object e) => e.toString().replaceFirst('Exception: ', '');
+  String _msg(Object e) => errorText(e);
 }

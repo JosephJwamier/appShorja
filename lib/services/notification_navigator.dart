@@ -124,6 +124,13 @@ Future<void> navigateForNotificationTap(
     case 'payment_released':
     case 'reservation_expired':
     case 'reservation_handed_over':
+    // طلب من الخارج: شُحن، وصل العراق، تذكير البائع، التأخّر والاسترداد.
+    case 'abroad_shipped':
+    case 'abroad_arrived':
+    case 'abroad_ship_reminder':
+    case 'abroad_not_shipped':
+    case 'abroad_due':
+    case 'abroad_late':
     case 'delivery_assigned':
     case 'delivery_arrived':
     case 'delivery_refused':

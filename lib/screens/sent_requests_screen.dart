@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/representative_request.dart';
 import '../providers/auth_provider.dart';
 import '../providers/representative_requests_provider.dart';
+import '../utils/bidi.dart';
 
 class SentRequestsScreen extends StatefulWidget {
   const SentRequestsScreen({super.key});
@@ -170,7 +171,7 @@ class _SentRequestCardState extends State<_SentRequestCard> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('إلغاء الطلب'),
         content: Text(
-          'هل تريد إلغاء طلب المندوبيّة لـ "${widget.request.item.title}"؟',
+          'هل تريد إلغاء طلب المندوبيّة لـ "${isolate(widget.request.item.title)}"؟',
         ),
         actions: [
           TextButton(
@@ -311,6 +312,7 @@ class _SentRequestCardState extends State<_SentRequestCard> {
                     children: [
                       Text(
                         request.item.title,
+                        textDirection: titleDirectionOf(request.item.title),
                         style: const TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 15,
@@ -318,7 +320,7 @@ class _SentRequestCardState extends State<_SentRequestCard> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'إلى ${request.owner.username}',
+                        'إلى ${isolate(request.owner.username)}',
                         style: TextStyle(color: Colors.grey[700], fontSize: 13),
                       ),
                       const SizedBox(height: 2),

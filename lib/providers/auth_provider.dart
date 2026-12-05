@@ -14,6 +14,7 @@ import '../services/auth_service.dart';
 import '../services/notification_service.dart';
 import 'notifications_provider.dart';
 import 'chats_provider.dart';
+import '../utils/error_text.dart';
 
 /// Firestore-based chat is paused while Firebase billing is disabled — live
 /// chat uses the WebSocket transport instead. The old Firestore-backed chat
@@ -203,6 +204,7 @@ class AuthProvider extends ChangeNotifier {
     required String phone,
     required String password,
     required String password2,
+    String gender = '',
     ChatsProvider? chatsProvider,
   }) async {
     _isLoading = true;
@@ -217,6 +219,7 @@ class AuthProvider extends ChangeNotifier {
         phone: phone,
         password: password,
         password2: password2,
+        gender: gender,
       );
       _user = result.user;
       _accessToken = result.accessToken;
@@ -243,7 +246,7 @@ class AuthProvider extends ChangeNotifier {
 
       return true;
     } catch (e) {
-      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _errorMessage = errorText(e);
       _isLoading = false;
       notifyListeners();
       return false;

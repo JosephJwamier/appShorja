@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/ledger.dart';
 import '../services/ledger_service.dart';
+import '../utils/error_text.dart';
 
 /// State for the store dashboard and the book. One instance app-wide so a
 /// quick entry written from any screen refreshes the tiles everywhere.
@@ -34,7 +35,7 @@ class LedgerProvider extends ChangeNotifier {
       dashboard = await _service.fetchDashboard(
         period: this.period, start: customStart, end: customEnd);
     } catch (e) {
-      dashboardError = e.toString().replaceFirst('Exception: ', '');
+      dashboardError = errorText(e);
     } finally {
       loadingDashboard = false;
       notifyListeners();

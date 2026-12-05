@@ -1,12 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/items_provider.dart';
+import '../providers/my_items_provider.dart';
 import '../providers/auctions_provider.dart';
 import '../services/item_service.dart';
 import '../services/notification_service.dart';
 import '../utils/amount_input.dart';
 import '../utils/formatters.dart';
+import '../utils/error_text.dart';
+import '../utils/bidi.dart';
 import '../models/auction.dart'
     show kAuctionMinIncrement, kAuctionMinStartingPrice;
 
@@ -153,6 +158,17 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
 
       if (!mounted) return;
 
+      // قائمة البائع: المسوّدة صارت معروضة. لا ننتظرها — قد تكون عدة صفحات،
+      // والمزوّد يعيش بعد إغلاق هذه الشاشة. وتُحدَّث من هنا لا ممن فتحها:
+      // بعد «أضف منتجاً» يكون من فتحها قد حدّثها حين حلّت هذه محلّ شاشة الإضافة.
+      final user = auth.user;
+      if (user != null) {
+        unawaited(context.read<MyItemsProvider>().loadMyItems(
+              accessToken: auth.accessToken!,
+              ownerId: user.id,
+            ));
+      }
+
       // تحديث المكان المركزي المناسب
       if (_isAuction) {
         await Provider.of<AuctionsProvider>(
@@ -181,10 +197,12 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
         ),
       );
 
-      Navigator.of(context).popUntil((route) => route.isFirst);
+      // يرجع إلى من فتحها: «منتجاتي» أو «متجري» أو الرئيسية بعد «أضف
+      // منتجاً». كانت تغلق كل الشاشات فيجد البائع نفسه في الرئيسية.
+      Navigator.of(context).pop(true);
     } catch (e) {
       setState(() {
-        _errorMessage = e.toString().replaceFirst('Exception: ', '');
+        _errorMessage = errorText(e);
         _isLoading = false;
       });
     }
@@ -219,7 +237,7 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'تم رفع "${widget.itemTitle}" كمسوّدة. اختر طريقة النشر.',
+                        'تم رفع "${isolate(widget.itemTitle)}" كمسوّدة. اختر طريقة النشر.',
                       ),
                     ),
                   ],
@@ -277,9 +295,7 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
               TextButton(
                 onPressed: _isLoading
                     ? null
-                    : () => Navigator.of(
-                        context,
-                      ).popUntil((route) => route.isFirst),
+                    : () => Navigator.of(context).pop(false),
                 child: const Text('إبقاؤه كمسوّدة الآن'),
               ),
             ],

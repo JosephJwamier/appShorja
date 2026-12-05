@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
@@ -39,6 +40,7 @@ import 'services/analytics_service.dart';
 import 'screens/onboarding_screen.dart';
 import 'widgets/legal/consent_gate.dart';
 import 'firebase_options.dart';
+import 'widgets/system_nav_inset.dart';
 
 final _notificationsProvider = NotificationsProvider();
 // Singleton (not `create:`-provided) so the FCM foreground handler below —
@@ -149,11 +151,22 @@ class MyApp extends StatelessWidget {
       navigatorKey: navigatorKey,
       title: 'الشورجة',
       debugShowCheckedModeBanner: false,
+      // عربي أياً كانت لغة الهاتف. بلا هذا كان اتجاه التطبيق من اليسار:
+      // كل شاشة تضع Directionality لنفسها، والنوافذ والقوائم المنبثقة
+      // ومنتقي التاريخ — وهي مسارات جديدة لا ترث اتجاه الشاشة — من اليسار
+      // بنصّ عربي مُحاذى يساراً. الأرقام تبقى 0-9: رموز intl للعربية كذلك.
+      locale: const Locale('ar'),
+      supportedLocales: const [Locale('ar')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       // Firebase isn't initialized on web (see main()), so the observer
       // would crash trying to reach an app that was never set up.
-      navigatorObservers: kIsWeb
-          ? const []
-          : [FirebaseAnalyticsObserver(analytics: analytics)],
+      navigatorObservers: [
+        SystemNavInset.observer,
+        if (!kIsWeb) FirebaseAnalyticsObserver(analytics: analytics),
+      ],
+      // كل الشاشات فوق شريط أزرار النظام، لا تحته (Android 15 فما بعد).
+      builder: (context, child) =>
+          SystemNavInset(child: child ?? const SizedBox.shrink()),
       theme: ThemeData(
         useMaterial3: true,
         scaffoldBackgroundColor: AppColors.surface,

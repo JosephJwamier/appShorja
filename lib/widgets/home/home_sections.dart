@@ -10,8 +10,10 @@ import '../../screens/live/live_viewer_screen.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/formatters.dart';
 import '../app_network_image.dart';
+import '../gender_picker.dart';
 import '../live/live_session_card.dart';
 import 'home_product_card.dart';
+import '../../utils/bidi.dart';
 
 /// عنوان قسم مع «عرض الكل» اختياري.
 class HomeSectionHeader extends StatelessWidget {
@@ -65,7 +67,7 @@ class HomeSectionHeader extends StatelessWidget {
                             color: AppColors.primary,
                             fontWeight: FontWeight.bold,
                             fontSize: 12)),
-                    Icon(Icons.chevron_left,
+                    Icon(Icons.chevron_right,
                         size: 16, color: AppColors.primary),
                   ],
                 ),
@@ -258,6 +260,7 @@ class _AuctionTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(auction.item.title,
+                      textDirection: titleDirectionOf(auction.item.title),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -273,6 +276,135 @@ class _AuctionTile extends StatelessWidget {
                 ],
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// بانر «قريب منك» تحت الأقسام: يفتح الخريطة بمنتجات المنطقة ومتاجرها.
+class NearMeBanner extends StatelessWidget {
+  final VoidCallback onTap;
+  const NearMeBanner({super.key, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [AppColors.primary, AppColors.primaryContainer],
+            begin: Alignment.centerRight,
+            end: Alignment.centerLeft,
+          ),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(16),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(16),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.2),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.map_rounded,
+                        color: Colors.white, size: 24),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'قريب منك',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'اكتشف المنتجات والمتاجر في منطقتك',
+                          style: TextStyle(color: Colors.white70, fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Text(
+                      'استكشف',
+                      style: TextStyle(
+                        color: AppColors.primary,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// سؤال واحد لمن سجّل قبل أن يُسأل عند التسجيل: يختار فتختفي البطاقة
+/// ويُعاد ترتيب الصفحة له.
+class GenderPromptCard extends StatelessWidget {
+  final ValueChanged<String> onPick;
+  final bool saving;
+  const GenderPromptCard({super.key, required this.onPick, this.saving = false});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.primary.withValues(alpha: 0.07),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.auto_awesome, color: AppColors.primary),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text('نقترح لك ما يناسبك',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'أخبرنا إن كنت رجلاً أو امرأة — لا يراه أحد غيرك',
+              style: TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant),
+            ),
+            const SizedBox(height: 12),
+            GenderPicker(value: '', onChanged: saving ? null : onPick),
           ],
         ),
       ),
@@ -316,7 +448,7 @@ class InterestsPromptCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                Icon(Icons.chevron_left, color: AppColors.primary),
+                Icon(Icons.chevron_right, color: AppColors.primary),
               ],
             ),
           ),

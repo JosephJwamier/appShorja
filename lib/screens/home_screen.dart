@@ -6,6 +6,7 @@ import '../providers/category_provider.dart';
 import '../providers/home_feed_provider.dart';
 import '../providers/notifications_provider.dart';
 import '../providers/following_provider.dart';
+import '../services/auth_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/auth_gate.dart';
 import '../utils/refreshable_tab.dart';
@@ -28,10 +29,11 @@ import 'recommended_listings_screen.dart';
 import 'search_screen.dart';
 
 /// الرئيسية، من الأعلى:
-///   البحث ← التصنيفات (أقسامه أولاً) ← مباشر الآن ← شاهدتها مؤخراً ←
-///   مقترح لك ← صفقات اليوم ← جديد من متاجرك ← مزادات تنتهي قريباً ←
-///   في محافظتك ← اكتشف المزيد.
-/// كل قسم يختفي حين يكون فارغاً، ولا يتكرّر منتج بين قسمين.
+///   البحث ← التصنيفات (أقسامه أولاً) ← بانر «قريب منك» ← مباشر الآن ←
+///   شاهدتها مؤخراً ← مقترح لك ← صفقات اليوم ← جديد من متاجرك ←
+///   مزادات تنتهي قريباً ← في محافظتك ← اكتشف المزيد (كل المنتجات).
+/// كل قسم يختفي حين يكون فارغاً. «اكتشف المزيد» يحوي كل منتج مرة، وما
+/// ظهر في قسم فوقه يأتي في آخره لا في أوله.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -171,9 +173,33 @@ class _HomeScreenState extends State<HomeScreen> implements RefreshableTab {
     }
   }
 
+  bool _savingGender = false;
+
+  /// من بطاقة الرئيسية: يُحفظ ثم تُعاد الصفحة مرتّبة له (الخادم يمسح
+  /// ترتيبه المخزّن حين يتغيّر).
+  Future<void> _saveGender(String gender) async {
+    final auth = context.read<AuthProvider>();
+    final token = auth.accessToken;
+    if (token == null || _savingGender) return;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _savingGender = true);
+    final result =
+        await AuthService().updateProfile(accessToken: token, gender: gender);
+    if (!mounted) return;
+    setState(() => _savingGender = false);
+    if (!result.success) {
+      messenger.showSnackBar(SnackBar(content: Text(result.message)));
+      return;
+    }
+    await auth.updateUser(result.user!);
+    if (mounted) await _onRefresh();
+  }
+
   @override
   Widget build(BuildContext context) {
     final signedIn = context.select<AuthProvider, bool>((a) => a.isLoggedIn);
+    final needsGender = context.select<AuthProvider, bool>(
+        (a) => a.isLoggedIn && a.user != null && a.user!.gender.isEmpty);
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
@@ -202,8 +228,24 @@ class _HomeScreenState extends State<HomeScreen> implements RefreshableTab {
                   ),
                   SliverToBoxAdapter(child: _buildCategories(feed)),
 
+                  SliverToBoxAdapter(
+                    child: NearMeBanner(
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const MapScreen()),
+                      ),
+                    ),
+                  ),
+
+                  // سؤال واحد في المرة: الجنس أولاً (يرتّب الصفحة من الآن)،
+                  // ثم الاهتمامات في الزيارة التالية إن بقيت مجهولة.
                   if (!signedIn)
                     SliverToBoxAdapter(child: GuestNudge(onTap: _signUp))
+                  else if (needsGender)
+                    SliverToBoxAdapter(
+                      child: GenderPromptCard(
+                          onPick: _saveGender, saving: _savingGender),
+                    )
                   else if (feed.loaded && !feed.personalized)
                     SliverToBoxAdapter(
                         child: InterestsPromptCard(onTap: _pickInterests)),
@@ -362,14 +404,21 @@ class _HomeScreenState extends State<HomeScreen> implements RefreshableTab {
     if (feed.error != null && feed.discover.isEmpty) {
       return [SliverToBoxAdapter(child: _buildError(feed.error!))];
     }
-    if (feed.discover.isEmpty && !feed.loadingMore) {
-      return const [
+    if (feed.discover.isEmpty && !feed.loadingMore && feed.moreError == null) {
+      // منتجات المستخدم نفسه لا تُعرض له هنا: من يبيع وحده في المنصة يرى
+      // الشبكة فارغة، فيُقال له لماذا بدل «لا منتجات».
+      final signedIn = context.read<AuthProvider>().isLoggedIn;
+      return [
         SliverToBoxAdapter(
           child: Padding(
-            padding: EdgeInsets.symmetric(vertical: 40),
+            padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 24),
             child: Center(
-              child: Text('لا منتجات أخرى الآن',
-                  style: TextStyle(color: AppColors.onSurfaceVariant)),
+              child: Text(
+                  signedIn
+                      ? 'لا منتجات من بائعين آخرين بعد — منتجاتك تجدها في متجرك'
+                      : 'لا منتجات بعد',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AppColors.onSurfaceVariant)),
             ),
           ),
         ),

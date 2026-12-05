@@ -13,6 +13,9 @@ import '../../providers/auth_provider.dart';
 import '../../services/reel_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/reels/tag_item_picker_sheet.dart';
+import '../../utils/error_text.dart';
+import '../../utils/bidi.dart';
+import '../../widgets/system_nav_inset.dart';
 
 enum _Stage { picking, reviewing, uploading }
 
@@ -35,7 +38,7 @@ class CreateReelScreen extends StatefulWidget {
   State<CreateReelScreen> createState() => _CreateReelScreenState();
 }
 
-class _CreateReelScreenState extends State<CreateReelScreen> {
+class _CreateReelScreenState extends State<CreateReelScreen> with NavStrip {
   final _reelService = ReelService();
   final _compressor = VVideoCompressor();
   final _captionController = TextEditingController();
@@ -153,7 +156,7 @@ class _CreateReelScreenState extends State<CreateReelScreen> {
       });
     } catch (e) {
       if (mounted) {
-        setState(() => _error = 'تعذّر تجهيز الفيديو للنشر: ${e.toString().replaceFirst('Exception: ', '')}');
+        setState(() => _error = 'تعذّر تجهيز الفيديو للنشر: ${errorText(e)}');
       }
     } finally {
       if (mounted) setState(() => _isCompressing = false);
@@ -238,7 +241,7 @@ class _CreateReelScreenState extends State<CreateReelScreen> {
       setState(() {
         _stage = _Stage.reviewing;
         _isUploading = false;
-        _error = 'فشل النشر: ${e.toString().replaceFirst('Exception: ', '')}';
+        _error = 'فشل النشر: ${errorText(e)}';
       });
     }
   }
@@ -369,6 +372,7 @@ class _CreateReelScreenState extends State<CreateReelScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(_taggedItem!.title,
+                            textDirection: titleDirectionOf(_taggedItem!.title),
                             style: const TextStyle(color: Colors.white),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis),

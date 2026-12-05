@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/auction.dart';
 import '../models/filter_params.dart';
 import '../services/auction_service.dart';
+import '../utils/error_text.dart';
 
 class AuctionsProvider extends ChangeNotifier {
   final AuctionService _auctionService = AuctionService();
@@ -67,7 +68,7 @@ class AuctionsProvider extends ChangeNotifier {
       _hasMore = result.hasMore;
     } catch (e) {
       if (gen != _generation) return;
-      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _errorMessage = errorText(e);
     } finally {
       if (gen == _generation) {
         _isLoading = false;

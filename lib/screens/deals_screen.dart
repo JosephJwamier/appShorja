@@ -6,6 +6,7 @@ import '../providers/auth_provider.dart';
 import '../services/item_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/home/home_product_card.dart';
+import '../utils/error_text.dart';
 
 /// شاشة مستقلة تعرض كل صفقات اليوم (أو أي فلتر عروض ممرَّر إليها) بشبكة
 /// مرقّمة الصفحات، بدل تصفية شبكة الرئيسية في مكانها.
@@ -74,7 +75,7 @@ class _DealsScreenState extends State<DealsScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString().replaceFirst('Exception: ', '');
+        _error = errorText(e);
         _isLoading = false;
       });
     }

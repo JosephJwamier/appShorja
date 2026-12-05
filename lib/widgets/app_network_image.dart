@@ -38,17 +38,61 @@ class AppNetworkImage extends StatelessWidget {
           _Box(width: width, height: height, child: _errorIcon);
     }
 
-    return CachedNetworkImage(
-      imageUrl: url,
-      fit: fit,
-      width: width,
-      height: height,
-      fadeInDuration: const Duration(milliseconds: 180),
-      placeholder: (context, _) => _Box(width: width, height: height),
-      errorWidget: (context, _, error) =>
-          errorBuilder?.call(context, error, null) ??
-          _Box(width: width, height: height, child: _errorIcon),
+    // تُفكّ الصورة بحجم مكانها لا بحجمها الأصلي: صورة 2000 بكسل في مربع
+    // عرضه 180 تأخذ نحو 20 ميغابايت من الذاكرة بدل 3، فتمتلئ ذاكرة الصور
+    // بعد شاشة أو اثنتين ويتقطّع التمرير. الملف على القرص يبقى كما هو.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final decodeWidth = decodeWidthFor(
+          constraints,
+          width: width,
+          height: height,
+          dpr: MediaQuery.devicePixelRatioOf(context),
+        );
+        return CachedNetworkImage(
+          imageUrl: url,
+          fit: fit,
+          width: width,
+          height: height,
+          memCacheWidth: decodeWidth,
+          fadeInDuration: const Duration(milliseconds: 180),
+          placeholder: (context, _) => _Box(width: width, height: height),
+          errorWidget: (context, _, error) =>
+              errorBuilder?.call(context, error, null) ??
+              _Box(width: width, height: height, child: _errorIcon),
+        );
+      },
     );
+  }
+
+  /// أصغر عرض تُفكّ به الصورة دون أن تبدو مموّهة، أو null لتُفكّ كاملة.
+  ///
+  /// نعطي العرض وحده كي تبقى النسبة: إعطاء العرض والارتفاع معاً يمطّ الصورة.
+  /// مع `BoxFit.cover` قد تحتاج صورة عريضة في مربع عرضاً أكبر من المربع
+  /// (تُملأ بالارتفاع)، فنفكّ بمرّة ونصف أكبر بُعدَي المكان. هذا يكفي لصورة
+  /// 3:2 في مربع، ويبقى أصغر بكثير من الأصل في البطاقات.
+  @visibleForTesting
+  static int? decodeWidthFor(
+    BoxConstraints c, {
+    double? width,
+    double? height,
+    required double dpr,
+  }) {
+    // المقاس الصريح أدقّ من المساحة المتاحة (صورة 60 في صفّ عرضه 400).
+    double? side(double? given, bool bounded, double max) {
+      if (given != null && given.isFinite) {
+        return bounded && max < given ? max : given;
+      }
+      return bounded ? max : null;
+    }
+
+    final w = side(width, c.hasBoundedWidth, c.maxWidth);
+    final h = side(height, c.hasBoundedHeight, c.maxHeight);
+    if (w == null || w <= 0) return null;
+    final logical = (h == null || h <= 0) ? w : 1.5 * (w > h ? w : h);
+    final px = (logical * dpr).round();
+    // الصور المرفوعة لا تتجاوز 2000 بكسل؛ ما فوق ذلك لا يوفّر شيئاً.
+    return px >= 2000 ? null : px;
   }
 
   static const Widget _errorIcon =

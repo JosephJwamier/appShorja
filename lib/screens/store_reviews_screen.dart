@@ -8,6 +8,8 @@ import '../theme/app_colors.dart';
 import '../widgets/reviews/star_rating_widget.dart';
 import '../widgets/store_reviews/add_edit_store_review_bottom_sheet.dart';
 import '../widgets/store_reviews/store_review_card.dart';
+import '../utils/error_text.dart';
+import '../utils/bidi.dart';
 
 class StoreReviewsScreen extends StatelessWidget {
   final Store store;
@@ -122,7 +124,7 @@ class _StoreReviewsBodyState extends State<_StoreReviewsBody> {
       final msg = e.toString().replaceFirst('Exception: ', '');
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(msg == '403' ? 'غير مسموح بحذف هذا التقييم' : msg),
+          content: Text(msg == '403' ? 'غير مسموح بحذف هذا التقييم' : errorText(e)),
           backgroundColor: AppColors.error,
         ),
       );
@@ -415,6 +417,7 @@ class _MyReviewBanner extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               r.comment,
+              textDirection: textDirectionOf(r.comment),
               style: const TextStyle(
                   fontSize: 13, color: AppColors.onSurfaceVariant, height: 1.5),
             ),

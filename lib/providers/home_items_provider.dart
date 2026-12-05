@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/filter_params.dart';
 import '../models/listing.dart';
 import '../services/item_service.dart';
+import '../utils/error_text.dart';
 
 class HomeItemsProvider extends ChangeNotifier {
   final ItemService _service = ItemService();
@@ -99,7 +100,7 @@ class HomeItemsProvider extends ChangeNotifier {
       _hasMore = result.hasMore;
     } catch (e) {
       if (gen != _generation) return;
-      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _errorMessage = errorText(e);
     } finally {
       if (gen == _generation && page == 1) {
         _isLoading = false;

@@ -6,6 +6,8 @@ import '../../models/reservation.dart';
 import '../../services/installment_service.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/formatters.dart';
+import '../../utils/error_text.dart';
+import '../../utils/bidi.dart';
 
 /// طلب تقسيط يدوي عبر كي كارد: رقم الحساب، ثم «سيتم الاتصال بك».
 ///
@@ -91,7 +93,7 @@ class _InstallmentRequestSheetState extends State<_InstallmentRequestSheet> {
       if (mounted) setState(() => _error = e.message);
     } catch (e) {
       if (mounted) {
-        setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+        setState(() => _error = errorText(e));
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -156,6 +158,7 @@ class _InstallmentRequestSheetState extends State<_InstallmentRequestSheet> {
                 ),
                 Text(
                   widget.reservation.item.title,
+                  textDirection: titleDirectionOf(widget.reservation.item.title),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(

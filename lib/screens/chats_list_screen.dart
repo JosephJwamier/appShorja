@@ -9,6 +9,7 @@ import '../utils/formatters.dart';
 import '../utils/refreshable_tab.dart';
 import 'blocked_users_screen.dart';
 import 'store_chat_screen.dart';
+import '../utils/bidi.dart';
 
 /// Conversations inbox (المحادثات) — list of all the user's chats
 /// (store-level and item-level), replacing the old Notifications tab.
@@ -262,6 +263,7 @@ class _ChatTile extends StatelessWidget {
           Flexible(
             child: Text(
               chat.itemTitle!,
+              textDirection: titleDirectionOf(chat.itemTitle!),
               style: const TextStyle(
                 color: AppColors.onSurfaceVariant,
                 fontSize: 11.5,
@@ -328,6 +330,7 @@ class _ChatTile extends StatelessWidget {
                       Flexible(
                         child: Text(
                           chat.displayTitle,
+                          textDirection: titleDirectionOf(chat.displayTitle),
                           style: TextStyle(
                             fontWeight:
                                 unread ? FontWeight.bold : FontWeight.w600,
@@ -349,6 +352,8 @@ class _ChatTile extends StatelessWidget {
                     chat.lastMessageType == 'image'
                         ? '📷 صورة'
                         : (chat.lastMessageContent ?? 'ابدأ المحادثة'),
+                    textDirection:
+                        textDirectionOf(chat.lastMessageContent ?? ''),
                     style: TextStyle(
                       color: unread
                           ? AppColors.onSurface

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/category.dart';
 import '../services/category_service.dart';
+import '../utils/error_text.dart';
 
 class CategoryProvider extends ChangeNotifier {
   final CategoryService _service = CategoryService();
@@ -31,7 +32,7 @@ class CategoryProvider extends ChangeNotifier {
       _categories =
           await _service.fetchCategories(accessToken: accessToken);
     } catch (e) {
-      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _errorMessage = errorText(e);
     } finally {
       _isLoading = false;
       notifyListeners();

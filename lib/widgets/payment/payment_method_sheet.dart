@@ -64,7 +64,7 @@ Future<PaymentMethod?> showPaymentMethodSheet(
                   ),
                   title: Text(method.labelAr),
                   subtitle: Text(method.currencies.join('، ')),
-                  trailing: const Icon(Icons.chevron_left,
+                  trailing: const Icon(Icons.chevron_right,
                       color: AppColors.onSurfaceVariant),
                   onTap: () => Navigator.pop(context, method),
                 ),

@@ -8,6 +8,7 @@ import '../models/user.dart';
 import '../services/auth_service.dart';
 import '../services/legal_service.dart';
 import '../theme/app_colors.dart';
+import '../widgets/gender_picker.dart';
 import 'change_password_screen.dart';
 import 'identity_proof_dialog.dart';
 import 'verify_code_sheet.dart';
@@ -28,6 +29,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
   late final TextEditingController _phoneController;
   late final TextEditingController _bioController;
   DateTime? _dateOfBirth;
+  String _gender = '';
   XFile? _avatarFile;
   bool _saving = false;
   bool _deleting = false;
@@ -44,6 +46,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
     _phoneController = TextEditingController(text: user?.phone ?? '');
     _bioController = TextEditingController(text: user?.bio ?? '');
     _dateOfBirth = user?.dateOfBirth;
+    _gender = user?.gender ?? '';
   }
 
   @override
@@ -93,6 +96,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
         phone == user.phone &&
         bio == user.bio &&
         _dateOfBirth == user.dateOfBirth &&
+        _gender == user.gender &&
         _avatarFile == null) {
       return;
     }
@@ -115,6 +119,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
       phone: phone != user.phone ? phone : null,
       bio: bio != user.bio ? bio : null,
       dateOfBirth: _dateOfBirth != user.dateOfBirth ? _dateOfBirth : null,
+      gender: _gender != user.gender ? _gender : null,
       avatar: _avatarFile,
     );
 
@@ -383,6 +388,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
               TextField(
                 controller: _phoneController,
                 textAlign: TextAlign.right,
+                textDirection: TextDirection.ltr,
                 keyboardType: TextInputType.phone,
                 decoration: _fieldDecoration(),
               ),
@@ -402,6 +408,18 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                 maxLength: 500,
                 maxLines: 3,
                 decoration: _fieldDecoration(),
+              ),
+              const SizedBox(height: 12),
+              const _SectionLabel('الجنس'),
+              const SizedBox(height: 8),
+              GenderPicker(
+                value: _gender,
+                onChanged: (g) => setState(() => _gender = g),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'لا يراه غيرك. نرتّب به المنتجات المقترحة لك.',
+                style: TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant),
               ),
               const SizedBox(height: 12),
               const _SectionLabel('تاريخ الميلاد'),
@@ -459,7 +477,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.lock_outline, color: AppColors.primary),
                 title: const Text('تغيير كلمة المرور'),
-                trailing: const Icon(Icons.chevron_left, color: AppColors.onSurfaceVariant),
+                trailing: const Icon(Icons.chevron_right, color: AppColors.onSurfaceVariant),
                 onTap: () => Navigator.push(context,
                     MaterialPageRoute(builder: (_) => const ChangePasswordScreen())),
               ),

@@ -5,6 +5,8 @@ import '../providers/auth_provider.dart';
 import '../services/item_service.dart';
 import '../utils/amount_input.dart';
 import '../utils/formatters.dart';
+import '../utils/error_text.dart';
+import '../utils/bidi.dart';
 
 class EditAuctionScreen extends StatefulWidget {
   final Auction auction;
@@ -131,7 +133,7 @@ class _EditAuctionScreenState extends State<EditAuctionScreen> {
       Navigator.pop(context, true);
     } catch (e) {
       setState(() {
-        _errorMessage = e.toString().replaceFirst('Exception: ', '');
+        _errorMessage = errorText(e);
         _isLoading = false;
       });
     }
@@ -168,7 +170,7 @@ class _EditAuctionScreenState extends State<EditAuctionScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'تعديل مزاد "${widget.auction.item.title}"',
+                          'تعديل مزاد "${isolate(widget.auction.item.title)}"',
                         ),
                       ),
                     ],

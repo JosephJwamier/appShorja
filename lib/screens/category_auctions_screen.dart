@@ -7,6 +7,7 @@ import '../providers/auth_provider.dart';
 import '../services/auction_service.dart';
 import '../theme/app_colors.dart';
 import 'auctions_screen.dart' show AuctionCard;
+import '../utils/error_text.dart';
 
 /// شاشة مستقلة تعرض كل مزادات تصنيف (أو تصنيف فرعي) معيّن بقائمة مرقّمة
 /// الصفحات — تُفتح عند الضغط على بطاقة تصنيف فرعي في [CategoryBrowseScreen]
@@ -85,7 +86,7 @@ class _CategoryAuctionsScreenState extends State<CategoryAuctionsScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString().replaceFirst('Exception: ', '');
+        _error = errorText(e);
         _isLoading = false;
       });
     }

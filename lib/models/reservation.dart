@@ -55,6 +55,18 @@ class Reservation {
   /// (لا نداء إضافي) لأن بطاقة الطلب تحتاج أربع قيم منه فقط.
   final ReservationInstallment? installment;
 
+  /// رحلة الطلب من الخارج (null لطلب من داخل العراق).
+  final AbroadOrder? abroad;
+
+  /// طلبات بالمفتاح نفسه تخرج برحلة توصيل واحدة وأجرة واحدة: المشتري
+  /// نفسه، البائع نفسه، العنوان نفسه، ولم يخرج أيٌّ منها بعد. null لما لا
+  /// ينتظر رحلة. يحسبه الخادم وحده (delivery_utils.merge_key) — انظر
+  /// utils/order_merge.dart.
+  final String? mergeKey;
+
+  /// البائع فصل هذا الطلب: يخرج للتوصيل وحده ولو كان له رفاق.
+  final bool shipSeparately;
+
   bool get isFinanced => installment != null;
 
   /// Platform commission frozen on this sale (taken from the seller at
@@ -85,6 +97,13 @@ class Reservation {
     if (canMarkGoodsReturned) return true;
     if (isBuyer && (deliveryOrder?.awaitingReceiptDecision ?? false)) {
       return true;
+    }
+    // طلب من الخارج: على البائع أن يسجّل الشحن؛ وعلى المشتري قرارٌ حين
+    // يتأخّر الطلب عن وعد البائع (انتظاره أو استرداد ماله).
+    final a = abroad;
+    if (a != null) {
+      if (!isBuyer && a.canMarkShipped && a.shippedAt == null) return true;
+      if (isBuyer && a.isLate && canCancel) return true;
     }
     return false;
   }
@@ -131,6 +150,9 @@ class Reservation {
     this.platformCommissionAmount = 0,
     this.sellerNet = 0,
     this.installment,
+    this.abroad,
+    this.mergeKey,
+    this.shipSeparately = false,
   });
 
   /// Remaining amount to be collected in cash at delivery (only meaningful
@@ -213,6 +235,77 @@ class Reservation {
           ? ReservationInstallment.fromJson(
               json['installment'] as Map<String, dynamic>)
           : null,
+      abroad: json['abroad'] is Map<String, dynamic>
+          ? AbroadOrder.fromJson(json['abroad'] as Map<String, dynamic>)
+          : null,
+      mergeKey: json['merge_key'] as String?,
+      shipSeparately: json['ship_separately'] as bool? ?? false,
     );
   }
+}
+
+/// أين طلبٌ من الخارج في رحلته، وما يستطيعه كل طرف الآن. كله من الخادم
+/// (ReservationSerializer.get_abroad) — لا يُعاد حساب مهلة هنا.
+class AbroadOrder {
+  final String country;
+  final int minDays;
+  final int maxDays;
+  final DateTime? expectedFrom;
+  final DateTime? expectedTo;
+
+  /// not_paid / awaiting_shipment / shipped / arrived / with_courier /
+  /// received — أو حالة الطلب المنتهي (cancelled / expired / refunded).
+  final String stage;
+  final DateTime? shippedAt;
+  final String? trackingNumber;
+  final String? carrier;
+  final DateTime? arrivedAt;
+  final DateTime? shipBy;
+
+  /// من متى يحق للمشتري الإلغاء والاسترداد ولو بعد الشحن.
+  final DateTime? refundFrom;
+  final bool isLate;
+  final bool canMarkShipped;
+  final bool canMarkArrived;
+
+  const AbroadOrder({
+    required this.country,
+    required this.minDays,
+    required this.maxDays,
+    this.expectedFrom,
+    this.expectedTo,
+    required this.stage,
+    this.shippedAt,
+    this.trackingNumber,
+    this.carrier,
+    this.arrivedAt,
+    this.shipBy,
+    this.refundFrom,
+    this.isLate = false,
+    this.canMarkShipped = false,
+    this.canMarkArrived = false,
+  });
+
+  static DateTime? _date(dynamic v) =>
+      v == null ? null : DateTime.tryParse(v.toString())?.toLocal();
+
+  factory AbroadOrder.fromJson(Map<String, dynamic> json) => AbroadOrder(
+        country: json['country']?.toString() ?? '',
+        minDays: (json['min_days'] as num?)?.toInt() ?? 0,
+        maxDays: (json['max_days'] as num?)?.toInt() ?? 0,
+        expectedFrom: _date(json['expected_from']),
+        expectedTo: _date(json['expected_to']),
+        stage: json['stage']?.toString() ?? 'not_paid',
+        shippedAt: _date(json['shipped_at']),
+        trackingNumber: json['tracking_number'] as String?,
+        carrier: json['carrier'] as String?,
+        arrivedAt: _date(json['arrived_at']),
+        shipBy: _date(json['ship_by']),
+        refundFrom: _date(json['refund_from']),
+        isLate: json['is_late'] as bool? ?? false,
+        canMarkShipped: json['can_mark_shipped'] as bool? ?? false,
+        canMarkArrived: json['can_mark_arrived'] as bool? ?? false,
+      );
+
+  String get fromCountry => country.isEmpty ? 'الخارج' : country;
 }

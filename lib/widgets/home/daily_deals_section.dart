@@ -5,6 +5,7 @@ import '../../models/listing.dart';
 import '../../screens/product_details_screen.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/formatters.dart';
+import '../../utils/bidi.dart';
 
 class DailyDealsSection extends StatelessWidget {
   final List<FixedListing> listings;
@@ -233,6 +234,7 @@ class _DealCard extends StatelessWidget {
                   children: [
                     Text(
                       item.title,
+                      textDirection: titleDirectionOf(item.title),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(

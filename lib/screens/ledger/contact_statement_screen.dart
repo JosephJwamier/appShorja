@@ -8,11 +8,13 @@ import '../../providers/ledger_provider.dart';
 import '../../providers/store_provider.dart';
 import '../../services/ledger_service.dart';
 import '../../theme/app_colors.dart';
+import '../../utils/bidi.dart';
 import '../../utils/formatters.dart';
 import '../../utils/statement_pdf.dart';
 import 'contacts_screen.dart';
 import 'ledger_entries_screen.dart';
 import 'quick_entry_sheet.dart';
+import '../../utils/error_text.dart';
 
 /// كشف حساب — one contact's page of the book, with the two things the
 /// merchant does from it: record a payment, and remind them (WhatsApp / PDF).
@@ -49,7 +51,7 @@ class _ContactStatementScreenState extends State<ContactStatementScreen> {
         _error = null;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      if (mounted) setState(() => _error = errorText(e));
     }
   }
 
@@ -119,7 +121,7 @@ class _ContactStatementScreenState extends State<ContactStatementScreen> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', '')), backgroundColor: AppColors.error));
+        SnackBar(content: Text(errorText(e)), backgroundColor: AppColors.error));
     }
   }
 
@@ -171,7 +173,7 @@ class _ContactStatementScreenState extends State<ContactStatementScreen> {
                   Text('${formatNum(balance.abs())} IQD',
                       style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900)),
                   if (_contact.phone.isNotEmpty)
-                    Text(_contact.phone, style: const TextStyle(color: AppColors.onSurfaceVariant)),
+                    Text(isolateLtr(_contact.phone), style: const TextStyle(color: AppColors.onSurfaceVariant)),
                   const SizedBox(height: 14),
                   Row(
                     children: [

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/listing.dart';
 import '../services/item_service.dart';
+import '../utils/error_text.dart';
 
 class ItemsProvider extends ChangeNotifier {
   final ItemService _itemService = ItemService();
@@ -21,7 +22,7 @@ class ItemsProvider extends ChangeNotifier {
     try {
       _listings = await _itemService.fetchFixedListings(accessToken: accessToken);
     } catch (e) {
-      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _errorMessage = errorText(e);
     } finally {
       _isLoading = false;
       notifyListeners();

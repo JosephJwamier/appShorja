@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/resale_agreement.dart';
 import '../services/transfer_service.dart';
+import '../utils/error_text.dart';
 
 enum TransferTab { received, sent, active, history }
 
@@ -46,7 +47,7 @@ class TransfersProvider extends ChangeNotifier {
       s.items = result.items;
       s.error = null;
     } catch (e) {
-      s.error = e.toString().replaceFirst('Exception: ', '');
+      s.error = errorText(e);
     } finally {
       s.isLoading = false;
       notifyListeners();

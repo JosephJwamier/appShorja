@@ -8,6 +8,7 @@ import '../../theme/app_colors.dart';
 import 'add_edit_review_bottom_sheet.dart';
 import 'review_card.dart';
 import 'star_rating_widget.dart';
+import '../../utils/error_text.dart';
 
 class ReviewListSection extends StatefulWidget {
   final int itemId;
@@ -102,7 +103,7 @@ class _ReviewListSectionState extends State<ReviewListSection> {
       final msg = e.toString().replaceFirst('Exception: ', '');
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(msg == '403' ? 'غير مسموح بحذف هذا التقييم' : msg),
+          content: Text(msg == '403' ? 'غير مسموح بحذف هذا التقييم' : errorText(e)),
           backgroundColor: AppColors.error,
         ),
       );
@@ -430,7 +431,7 @@ class _BuyerPhotosSection extends StatelessWidget {
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 16),
             itemCount: reviews.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
             itemBuilder: (context, index) {
               final url = reviews[index].imageUrl!;
               return GestureDetector(

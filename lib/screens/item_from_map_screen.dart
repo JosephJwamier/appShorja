@@ -14,6 +14,9 @@ import '../screens/representative_request_screen.dart';
 import '../features/location/screens/location_picker_sheet.dart';
 import '../widgets/circle_icon_button.dart';
 import 'reservations_screen.dart';
+import '../utils/error_text.dart';
+import '../widgets/product/abroad_terms.dart';
+import '../utils/bidi.dart';
 
 class ItemFromMapScreen extends StatefulWidget {
   final NearbyItem item;
@@ -56,6 +59,11 @@ class _ItemFromMapScreenState extends State<ItemFromMapScreen> {
     if (_listing == null) return;
     if (!await requireAuth(context, reason: 'لحجز هذا المنتج')) return;
     if (!mounted) return;
+    final abroad = _listing!.item.abroad;
+    final abroadAccepted =
+        abroad != null && await confirmAbroadTerms(context, abroad);
+    if (abroad != null && !abroadAccepted) return;
+    if (!mounted) return;
     final auth = context.read<AuthProvider>();
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _isReserving = true);
@@ -65,6 +73,7 @@ class _ItemFromMapScreenState extends State<ItemFromMapScreen> {
         itemId: widget.item.id,
         quantity: 1,
         deliveryLocationId: _deliveryResult?.locationId,
+        abroadTermsAccepted: abroadAccepted,
       );
       if (!mounted) return;
       // أول حجز ناجح هو أول لحظة يصبح فيها إشعار الحجز مفيدًا فعليًا —
@@ -78,7 +87,7 @@ class _ItemFromMapScreenState extends State<ItemFromMapScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('المنتج: ${widget.item.title}'),
+              Text('المنتج: ${isolate(widget.item.title)}'),
               const SizedBox(height: 6),
               Text('العربون: ${data['deposit_amount'] ?? '—'} IQD'),
               Text('إجمالي السعر: ${data['total_price'] ?? '—'} IQD'),
@@ -116,7 +125,7 @@ class _ItemFromMapScreenState extends State<ItemFromMapScreen> {
       if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          content: Text(errorText(e)),
           backgroundColor: AppColors.error,
         ),
       );
@@ -143,7 +152,7 @@ class _ItemFromMapScreenState extends State<ItemFromMapScreen> {
       setState(() => _isFavorite = !next);
       messenger.showSnackBar(
         SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          content: Text(errorText(e)),
           backgroundColor: AppColors.error,
         ),
       );
@@ -162,17 +171,6 @@ class _ItemFromMapScreenState extends State<ItemFromMapScreen> {
     );
     if (loc == null || !mounted) return;
     setState(() => _deliveryResult = LocationPickerResult.fromLocation(loc));
-  }
-
-  String _conditionLabel(String c) {
-    switch (c) {
-      case 'new': return 'جديد';
-      case 'like_new': return 'شبه جديد';
-      case 'good': return 'جيّد';
-      case 'fair': return 'مقبول';
-      case 'poor': return 'مستعمل';
-      default: return c;
-    }
   }
 
   @override
@@ -213,6 +211,7 @@ class _ItemFromMapScreenState extends State<ItemFromMapScreen> {
                           Expanded(
                             child: Text(
                               item.title,
+                              textDirection: titleDirectionOf(item.title),
                               style: const TextStyle(
                                 fontSize: 24,
                                 fontWeight: FontWeight.bold,
@@ -289,6 +288,7 @@ class _ItemFromMapScreenState extends State<ItemFromMapScreen> {
                         const SizedBox(height: 8),
                         Text(
                           item.description,
+                          textDirection: textDirectionOf(item.description),
                           style: const TextStyle(
                               fontSize: 14,
                               height: 1.7,
@@ -303,7 +303,7 @@ class _ItemFromMapScreenState extends State<ItemFromMapScreen> {
                             child: _SpecCard(
                               icon: Icons.verified_outlined,
                               label: 'الحالة',
-                              value: _conditionLabel(item.condition),
+                              value: item.conditionLabel,
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -347,6 +347,7 @@ class _ItemFromMapScreenState extends State<ItemFromMapScreen> {
                                 children: [
                                   Text(
                                     item.owner.sellerName,
+                                    textDirection: titleDirectionOf(item.owner.sellerName),
                                     style: const TextStyle(
                                         fontSize: 16,
                                         fontWeight: FontWeight.bold),

@@ -1,15 +1,16 @@
+import '../utils/item_condition.dart';
+
 class FilterParams {
   static const double minBound = 0;
   static const double maxBound = 10000000;
   static const double minDepositBound = 0;
   static const double maxDepositBound = 100;
 
-  static const List<(String, String)> conditions = [
-    ('new', 'جديد'),
-    ('like_new', 'شبه جديد'),
-    ('good', 'جيد'),
-    ('fair', 'مقبول'),
-    ('poor', 'ضعيف'),
+  // من القائمة المشتركة: «جيد/مقبول/ضعيف» المتقاعدة هنا كانت ترسل للخادم
+  // قيماً لا يحملها أي منتج (حوّلتها الـ migration 0066 إلى used)،
+  // فيعود الفلتر فارغاً دائماً.
+  static final List<(String, String)> conditions = [
+    for (final c in kConditionLabels.entries) (c.key, c.value),
   ];
 
   // Ordering options for /listings/fixed/

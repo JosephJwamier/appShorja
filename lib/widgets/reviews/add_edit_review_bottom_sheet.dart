@@ -7,6 +7,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/review_provider.dart';
 import '../../theme/app_colors.dart';
 import 'star_rating_widget.dart';
+import '../../utils/error_text.dart';
 
 class AddEditReviewBottomSheet extends StatefulWidget {
   final ProductReview? existing;
@@ -118,7 +119,7 @@ class _AddEditReviewBottomSheetState extends State<AddEditReviewBottomSheet> {
       }
       setState(() {
         _isSubmitting = false;
-        _error = msg;
+        _error = errorText(e);
       });
     }
   }

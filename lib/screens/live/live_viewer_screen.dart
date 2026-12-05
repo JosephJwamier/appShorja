@@ -30,9 +30,13 @@ import '../../widgets/live/live_comments_panel.dart';
 import '../../widgets/live/live_product_control_sheets.dart';
 import '../../widgets/live/live_viewers_sheet.dart';
 import '../reservations_screen.dart';
+import '../wallet_screen.dart';
 import '../../features/location/providers/location_provider.dart';
 import '../../features/location/screens/location_picker_sheet.dart';
 import '../../features/location/screens/add_edit_location_screen.dart';
+import '../../utils/error_text.dart';
+import '../../utils/bidi.dart';
+import '../../widgets/system_nav_inset.dart';
 
 /// How long a connected-but-silent WebRTC session is given to produce a
 /// picture before the viewer is moved to HLS.
@@ -75,7 +79,7 @@ class LiveViewerScreen extends StatefulWidget {
   State<LiveViewerScreen> createState() => _LiveViewerScreenState();
 }
 
-class _LiveViewerScreenState extends State<LiveViewerScreen> {
+class _LiveViewerScreenState extends State<LiveViewerScreen> with NavStrip {
   final _service = LiveSessionService();
   final _videoBoundaryKey = GlobalKey();
 
@@ -176,7 +180,7 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
       });
       if (_liveAuction != null) _startAuctionTicker();
     } catch (e) {
-      if (mounted) setState(() => _loadError = e.toString());
+      if (mounted) setState(() => _loadError = errorText(e));
       return;
     }
 
@@ -493,7 +497,7 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
 
   String _mediaErrorText(Object error) => error is LiveMediaException
       ? error.message
-      : 'تعذّر الاتصال بالبث: $error';
+      : 'تعذّر الاتصال بالبث';
 
   /// يُسقط المقبس الحالي واشتراكه. يُنادى قبل كل محاولة اتصال جديدة وعند
   /// التخلّص، فلا يبقى اشتراكٌ قديم يُطلق onDone بعد أن قام بديله.
@@ -591,6 +595,7 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
                 price: double.tryParse(payload['price'].toString()) ?? 0,
                 depositAmount: double.tryParse(payload['deposit_amount'].toString()) ?? 0,
                 payInFull: payload['pay_in_full'] as bool? ?? false,
+                availableQuantity: payload['available_quantity'] as int?,
                 order: 0,
                 status: 'now_showing',
               ));
@@ -657,6 +662,14 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
         case 'item_reserved':
           _tickerKey.currentState?.add(LiveActivity.purchase(
               '${payload['buyer_username'] ?? 'مشترٍ'} حجز ${payload['item_title'] ?? 'قطعة'}'));
+          // ما بقي من القطعة المعروضة بعد حجز غيرك: حدّ الكمية في نافذة
+          // الحجز يتبعه، فلا يطلب أحد ما لم يعد موجوداً.
+          final left = payload['available_quantity'];
+          if (left is int &&
+              _nowShowing != null &&
+              _nowShowing!.id == payload['queue_item_id']) {
+            setState(() => _nowShowing = _nowShowing!.copyWith(availableQuantity: left));
+          }
           break;
         case 'viewer_joined':
           if (payload['user_id'] != _currentUserId) {
@@ -779,7 +792,7 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('حظر المستخدم؟'),
-        content: Text('لن يستطيع ${comment.username} التعليق أو مشاهدة هذا البث بعد الآن.'),
+        content: Text('لن يستطيع ${isolate(comment.username)} التعليق أو مشاهدة هذا البث بعد الآن.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('تراجع')),
           TextButton(
@@ -1276,10 +1289,12 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text(session.title,
+                    textDirection: titleDirectionOf(session.title),
                     style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis),
                 Text(session.store.name,
+                    textDirection: titleDirectionOf(session.store.name),
                     style: const TextStyle(color: Colors.white70, fontSize: 12)),
               ],
             ),
@@ -1322,6 +1337,7 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text(item.itemTitle,
+                    textDirection: titleDirectionOf(item.itemTitle),
                     style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis),
@@ -1402,6 +1418,7 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(auction.itemTitle,
+                    textDirection: titleDirectionOf(auction.itemTitle),
                     style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis),
@@ -1554,10 +1571,39 @@ class _ReserveSheetState extends State<_ReserveSheet> {
   bool _resolvingLocation = true;
   LocationPickerResult? _delivery;
 
+  /// لماذا رُفض الحجز، داخل النافذة نفسها: الشريط السفلي (SnackBar) يُرسم
+  /// على الشاشة التي خلفها، فكان المشتري يضغط ولا يرى شيئاً.
+  String? _error;
+
+  /// إرشاد لا خطأ — بعد العودة من شحن المحفظة.
+  String? _hint;
+
+  /// ما بقي من القطعة: من البث، ثم من جواب الخادم إن طُلب أكثر منه.
+  /// null من خادم قديم: لا حدّ هنا، والخادم يحكم عند الحجز.
+  int? _stock;
+
+  bool get _soldOut => _stock != null && _stock! < 1;
+
   @override
   void initState() {
     super.initState();
+    _stock = widget.queueItem.availableQuantity;
     WidgetsBinding.instance.addPostFrameCallback((_) => _resolveDeliveryLocation());
+  }
+
+  void _increase() {
+    final cap = _stock;
+    if (cap != null && _quantity >= cap) {
+      setState(() {
+        _hint = null;
+        _error = cap < 1 ? 'نفدت الكمية' : 'المتوفّر $cap فقط — لا يمكن حجز أكثر';
+      });
+      return;
+    }
+    setState(() {
+      _quantity++;
+      _error = null;
+    });
   }
 
   /// Silently reuses the buyer's saved address (same one-tap-reserve
@@ -1603,7 +1649,11 @@ class _ReserveSheetState extends State<_ReserveSheet> {
   Future<void> _submit() async {
     if (_delivery == null) return;
 
-    setState(() => _isSubmitting = true);
+    setState(() {
+      _isSubmitting = true;
+      _error = null;
+      _hint = null;
+    });
     final result = await widget.service.reserveItem(
       accessToken: widget.accessToken,
       sessionId: widget.sessionId,
@@ -1618,9 +1668,92 @@ class _ReserveSheetState extends State<_ReserveSheet> {
 
     if (result.success) {
       Navigator.pop(context, true);
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.message)));
+      return;
     }
+    if (result.isShortOfMoney) {
+      await _offerTopUp(result);
+      return;
+    }
+    if (result.isShortOfStock) {
+      // حجز غيره قبله: ننزل بالكمية إلى ما بقي، ويضغط مرة أخرى عارفاً.
+      final left = result.availableQuantity ?? 0;
+      setState(() {
+        _stock = left;
+        if (left > 0 && _quantity > left) _quantity = left;
+        _error = left > 0
+            ? 'المتوفّر الآن $left فقط — عدّلنا الكمية، اضغط «احجز» مرة أخرى'
+            : 'نفدت الكمية — حجزها غيرك قبلك';
+      });
+      return;
+    }
+    setState(() => _error = result.message);
+  }
+
+  /// الرصيد لا يكفي: يُعرض الطريق لا العائق. «إنهاء» يغلق الحجز كله،
+  /// و«شحن المحفظة» يفتح المحفظة ثم يعيد المشتري إلى هذه النافذة كما
+  /// تركها — اللقطة والكمية والعنوان — ليضغط «احجز» مرة أخرى.
+  Future<void> _offerTopUp(LiveReserveResult r) async {
+    final topUp = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(
+          Icons.account_balance_wallet_outlined,
+          color: AppColors.error,
+          size: 40,
+        ),
+        title: const Text('رصيد محفظتك لا يكفي'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (r.required != null)
+              _MoneyRow(
+                label: widget.queueItem.payInFull
+                    ? 'الثمن المستحق الآن'
+                    : 'العربون المستحق الآن',
+                amount: r.required!,
+              ),
+            if (r.available != null)
+              _MoneyRow(label: 'رصيد محفظتك', amount: r.available!),
+            if (r.missing != null)
+              _MoneyRow(label: 'ينقصك', amount: r.missing!, strong: true),
+            if (r.required == null) Text(r.message),
+            const SizedBox(height: 12),
+            const Text(
+              'اشحن محفظتك ثم عُد إلى هنا لتكمل الحجز، أو أنهِ الحجز الآن.',
+              style: TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('إنهاء'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            icon: const Icon(Icons.add_card_outlined, size: 18),
+            label: const Text('شحن المحفظة'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    // أُغلقت النافذة بلمسة خارجها: لا قرار — يبقى في الحجز.
+    if (topUp == null) return;
+    if (!topUp) {
+      Navigator.pop(context, false);
+      return;
+    }
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const WalletScreen()),
+    );
+    if (!mounted) return;
+    setState(() {
+      _error = null;
+      _hint = 'شحنت محفظتك؟ اضغط «احجز» لتكمل الحجز';
+    });
   }
 
   @override
@@ -1651,7 +1784,7 @@ class _ReserveSheetState extends State<_ReserveSheet> {
             ),
           ),
           const SizedBox(height: 12),
-          Text(item.itemTitle, style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text(item.itemTitle, textDirection: titleDirectionOf(item.itemTitle), style: const TextStyle(fontWeight: FontWeight.bold)),
           Text('${formatIqd(item.price)} للقطعة الواحدة'),
           const SizedBox(height: 12),
           Row(
@@ -1664,10 +1797,21 @@ class _ReserveSheetState extends State<_ReserveSheet> {
               Text('$_quantity', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
               IconButton(
                 icon: const Icon(Icons.add_circle_outline),
-                onPressed: () => setState(() => _quantity++),
+                onPressed: _soldOut ? null : _increase,
               ),
             ],
           ),
+          if (_stock != null)
+            Text(
+              _soldOut ? 'نفدت الكمية' : 'المتوفّر: $_stock',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12,
+                color: _soldOut || _quantity >= _stock!
+                    ? AppColors.error
+                    : AppColors.onSurfaceVariant,
+              ),
+            ),
           Text(
               item.payInFull
                   ? 'المبلغ المستحق الآن: ${formatIqd(payNow)}'
@@ -1709,9 +1853,15 @@ class _ReserveSheetState extends State<_ReserveSheet> {
                 ),
               ],
             ),
+          if (_error != null || _hint != null) ...[
+            const SizedBox(height: 12),
+            _SheetNotice(text: _error ?? _hint!, isError: _error != null),
+          ],
           const SizedBox(height: 16),
           ElevatedButton(
-            onPressed: (_isSubmitting || _resolvingLocation || _delivery == null) ? null : _submit,
+            onPressed: (_isSubmitting || _resolvingLocation || _delivery == null || _soldOut)
+                ? null
+                : _submit,
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.error,
               padding: const EdgeInsets.symmetric(vertical: 14),
@@ -1721,6 +1871,60 @@ class _ReserveSheetState extends State<_ReserveSheet> {
                     height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                 : Text(item.payInFull ? 'احجز وادفع الثمن' : 'احجز وادفع العربون'),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// سطر مبلغ في نافذة «الرصيد لا يكفي».
+class _MoneyRow extends StatelessWidget {
+  final String label;
+  final double amount;
+  final bool strong;
+
+  const _MoneyRow({required this.label, required this.amount, this.strong = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TextStyle(
+      fontSize: strong ? 15 : 14,
+      fontWeight: strong ? FontWeight.bold : FontWeight.normal,
+      color: strong ? AppColors.error : null,
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Expanded(child: Text(label, style: style)),
+          Text(formatIqd(amount), style: style),
+        ],
+      ),
+    );
+  }
+}
+
+/// خطأ أو إرشاد داخل نافذة الحجز.
+class _SheetNotice extends StatelessWidget {
+  final String text;
+  final bool isError;
+
+  const _SheetNotice({required this.text, required this.isError});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = isError ? AppColors.error : AppColors.primary;
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          Icon(isError ? Icons.error_outline : Icons.info_outline, color: color, size: 18),
+          const SizedBox(width: 8),
+          Expanded(child: Text(text, style: TextStyle(color: color, fontSize: 13))),
         ],
       ),
     );

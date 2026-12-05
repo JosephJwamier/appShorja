@@ -8,6 +8,7 @@ import '../providers/auth_provider.dart';
 import '../services/dispute_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/dispute_images_picker.dart';
+import '../utils/bidi.dart';
 
 class FileDisputeScreen extends StatefulWidget {
   final Reservation reservation;
@@ -135,6 +136,7 @@ class _FileDisputeScreenState extends State<FileDisputeScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(r.item.title,
+                                textDirection: titleDirectionOf(r.item.title),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(

@@ -14,6 +14,10 @@ import '../providers/my_items_provider.dart';
 import '../services/item_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/product/variant_builder.dart';
+import '../widgets/product/abroad_shipping_fields.dart';
+import '../utils/error_text.dart';
+import '../utils/item_condition.dart';
+import '../utils/bidi.dart';
 
 class EditItemScreen extends StatefulWidget {
   final Product product;
@@ -47,17 +51,10 @@ class _EditItemScreenState extends State<EditItemScreen> {
   // server collapses stock back into one default variant.
   late bool _hasOptions;
   late final VariantDraft _variantDraft;
+  late final AbroadDraft _abroadDraft;
 
   int? _selectedLocationId;
   String? _selectedLocationAddress;
-
-  static const _conditions = [
-    {'value': 'new', 'label': 'جديد'},
-    {'value': 'like_new', 'label': 'شبه جديد'},
-    {'value': 'good', 'label': 'جيد'},
-    {'value': 'fair', 'label': 'مقبول'},
-    {'value': 'poor', 'label': 'ضعيف'},
-  ];
 
   // يحدّد عدد المنتجات القابلة لدمجها بشحنة توصيل واحدة برسم واحد.
   static const _packageSizes = [
@@ -76,9 +73,10 @@ class _EditItemScreenState extends State<EditItemScreen> {
     _quantityController = TextEditingController(text: p.quantity.toString());
     _warrantyDaysController =
         TextEditingController(text: p.warrantyDays.toString());
-    _condition = _conditions.any((c) => c['value'] == p.condition)
-        ? p.condition
-        : 'new';
+    // قيمة لا يعرفها التطبيق تُعرض «غير معلوم» لا «جديد»: الافتراض «جديد»
+    // كان يرفع حالة المنتج بصمت حين يحفظ البائع تعديلاً على شيء آخر.
+    _condition =
+        kConditionLabels.containsKey(p.condition) ? p.condition : 'unknown';
     _packageSize = _packageSizes.any((s) => s['value'] == p.packageSize)
         ? p.packageSize
         : 'medium';
@@ -87,6 +85,7 @@ class _EditItemScreenState extends State<EditItemScreen> {
     _existingImageIds = List.from(p.imageIds);
     _hasOptions = p.hasOptions;
     _variantDraft = VariantDraft.fromProduct(p);
+    _abroadDraft = AbroadDraft.fromProduct(p);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final token = context.read<AuthProvider>().accessToken;
@@ -102,6 +101,7 @@ class _EditItemScreenState extends State<EditItemScreen> {
     _descriptionController.dispose();
     _quantityController.dispose();
     _warrantyDaysController.dispose();
+    _abroadDraft.dispose();
     super.dispose();
   }
 
@@ -159,6 +159,11 @@ class _EditItemScreenState extends State<EditItemScreen> {
         return;
       }
     }
+    final abroadProblem = _abroadDraft.validate();
+    if (abroadProblem != null) {
+      setState(() => _errorMessage = abroadProblem);
+      return;
+    }
 
     setState(() {
       _isLoading = true;
@@ -190,6 +195,11 @@ class _EditItemScreenState extends State<EditItemScreen> {
             ? _variantDraft.optionsJson()
             : (widget.product.hasOptions ? const [] : null),
         variants: _hasOptions ? _variantDraft.variantsJson() : null,
+        // يُرسل حين يُشحن من الخارج الآن أو كان كذلك (فإطفاؤه يمسح الشروط)؛
+        // ولا يُرسل لمنتج لم يكن من الخارج ولم يصر.
+        abroadFields: (_abroadDraft.enabled || widget.product.shipsFromAbroad)
+            ? _abroadDraft.toFields()
+            : null,
       );
 
       if (!mounted) return;
@@ -210,7 +220,7 @@ class _EditItemScreenState extends State<EditItemScreen> {
       Navigator.pop(context, true);
     } catch (e) {
       setState(() {
-        _errorMessage = e.toString().replaceFirst('Exception: ', '');
+        _errorMessage = errorText(e);
         _isLoading = false;
       });
     }
@@ -300,14 +310,10 @@ class _EditItemScreenState extends State<EditItemScreen> {
                     labelText: 'الحالة',
                     border: OutlineInputBorder(),
                   ),
-                  items: _conditions
-                      .map(
-                        (c) => DropdownMenuItem(
-                          value: c['value']!,
-                          child: Text(c['label']!),
-                        ),
-                      )
-                      .toList(),
+                  items: [
+                    for (final c in kConditionLabels.entries)
+                      DropdownMenuItem(value: c.key, child: Text(c.value)),
+                  ],
                   onChanged: (value) {
                     if (value != null) setState(() => _condition = value);
                   },
@@ -382,6 +388,11 @@ class _EditItemScreenState extends State<EditItemScreen> {
                       return null;
                     },
                   ),
+                const SizedBox(height: 16),
+                AbroadShippingFields(
+                  draft: _abroadDraft,
+                  onChanged: () => setState(() {}),
+                ),
                 const SizedBox(height: 16),
                 const Text('الصور', style: TextStyle(fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
@@ -650,6 +661,7 @@ class _EditItemLocationSheet extends StatelessWidget {
                               color: AppColors.primary, size: 20),
                         ),
                         title: Text(loc.name,
+                            textDirection: titleDirectionOf(loc.name),
                             style:
                                 const TextStyle(fontWeight: FontWeight.w600)),
                         subtitle: Text(

@@ -7,6 +7,9 @@ import '../../services/ledger_service.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/formatters.dart';
 import 'quick_entry_sheet.dart';
+import '../../utils/error_text.dart';
+import '../../utils/bidi.dart';
+import '../../widgets/text_controller_scope.dart';
 
 /// «الدفتر» — every entry, newest first, with the filters a merchant
 /// actually uses (what came in, what went out, what the app sold).
@@ -54,18 +57,26 @@ class _LedgerEntriesScreenState extends State<LedgerEntriesScreen> {
         _ => null,
       };
 
+  /// يزيد مع كل [_reload]: ردّ طلب قديم (فلتر سابق) يصل بعد التبديل يُهمَل
+  /// بدل أن تظهر قيوده تحت الفلتر الجديد.
+  int _gen = 0;
+
   Future<void> _reload() async {
+    _gen++;
     setState(() {
       _entries.clear();
       _page = 1;
       _hasMore = true;
       _error = null;
+      // الطلب الجاري يخصّ الفلتر القديم وسيُهمَل، فلا يمنع الطلب الجديد.
+      _loading = false;
     });
     await _loadMore();
   }
 
   Future<void> _loadMore() async {
     if (_loading || !_hasMore) return;
+    final gen = _gen;
     setState(() => _loading = true);
     try {
       final r = await _service.fetchEntries(
@@ -73,9 +84,11 @@ class _LedgerEntriesScreenState extends State<LedgerEntriesScreen> {
         kinds: _kinds,
         contactId: widget.contact?.id,
         fromApp: _filter == _Filter.app ? true : null,
-        includeVoid: _filter == _Filter.voided,
+        voidOnly: _filter == _Filter.voided,
       );
+      if (!mounted || gen != _gen) return;
       var list = r.entries;
+      // الخادم يرسل الملغاة وحدها؛ التصفية هنا احتياط لخادم أقدم.
       if (_filter == _Filter.voided) list = list.where((e) => e.isVoid).toList();
       setState(() {
         _entries.addAll(list);
@@ -83,46 +96,59 @@ class _LedgerEntriesScreenState extends State<LedgerEntriesScreen> {
         _page++;
       });
     } catch (e) {
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      if (!mounted || gen != _gen) return;
+      setState(() => _error = errorText(e));
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && gen == _gen) setState(() => _loading = false);
     }
+    if (mounted && gen == _gen) _fillViewport();
+  }
+
+  /// صفحة لا تملأ الشاشة لا يمكن تمريرها، فلا يُطلب ما بعدها أبداً.
+  /// نطلب التالية حتى تمتلئ الشاشة أو تنتهي القيود.
+  void _fillViewport() {
+    if (!_hasMore || _error != null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _loading || !_hasMore) return;
+      final short = !_scroll.hasClients || _scroll.position.maxScrollExtent <= 0;
+      if (short) _loadMore();
+    });
   }
 
   Future<void> _void(LedgerEntry e) async {
-    final controller = TextEditingController();
-    final ok = await showDialog<bool>(
+    // null = رجوع؛ نصّ (قد يكون فارغاً) = ألغِ القيد بهذا السبب.
+    final reason = await showDialog<String>(
       context: context,
-      builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          title: const Text('إلغاء القيد'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('${e.kind.label} — ${formatNum(e.amount)} IQD\nيبقى في السجل مؤشَّراً كملغى'
-                  '${e.quantity != null && e.quantity! > 0 ? '، وتعود الكمية للمخزون' : ''}.'),
-              const SizedBox(height: 10),
-              TextField(
-                controller: controller,
-                decoration: const InputDecoration(labelText: 'السبب (اختياري)'),
+      builder: (ctx) => TextControllerScope(
+        builder: (ctx, controller) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: const Text('إلغاء القيد'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('${e.kind.label} — ${formatNum(e.amount)} IQD\nيبقى في السجل مؤشَّراً كملغى'
+                    '${e.quantity != null && e.quantity! > 0 ? '، وتعود الكمية للمخزون' : ''}.'),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: controller,
+                  decoration: const InputDecoration(labelText: 'السبب (اختياري)'),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('رجوع')),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+                onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+                child: const Text('إلغاء القيد'),
               ),
             ],
           ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رجوع')),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: AppColors.error),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('إلغاء القيد'),
-            ),
-          ],
         ),
       ),
     );
-    final reason = controller.text.trim();
-    controller.dispose();
-    if (ok != true) return;
+    if (reason == null) return;
     try {
       await _service.voidEntry(e.id, reason: reason);
       if (!mounted) return;
@@ -131,7 +157,7 @@ class _LedgerEntriesScreenState extends State<LedgerEntriesScreen> {
     } catch (err) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(err.toString().replaceFirst('Exception: ', '')),
+        content: Text(errorText(err)),
         backgroundColor: AppColors.error,
       ));
     }
@@ -152,7 +178,7 @@ class _LedgerEntriesScreenState extends State<LedgerEntriesScreen> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(widget.contact == null ? 'الدفتر' : 'دفتر ${widget.contact!.name}'),
+          title: Text(widget.contact == null ? 'الدفتر' : 'دفتر ${isolate(widget.contact!.name)}'),
         ),
         floatingActionButton: FloatingActionButton.extended(
           onPressed: () async {
@@ -195,7 +221,7 @@ class _LedgerEntriesScreenState extends State<LedgerEntriesScreen> {
                               style: const TextStyle(color: AppColors.error)),
                         ),
                       ])
-                    : _entries.isEmpty && !_loading
+                    : _entries.isEmpty && !_hasMore
                         ? ListView(children: const [
                             SizedBox(height: 80),
                             Icon(Icons.menu_book_outlined, size: 56, color: AppColors.outline),

@@ -34,6 +34,9 @@ import '../widgets/store/store_badges.dart';
 import '../utils/auth_gate.dart';
 import '../utils/item_condition.dart';
 import '../widgets/image_gallery_viewer.dart';
+import '../utils/error_text.dart';
+import '../widgets/product/abroad_terms.dart';
+import '../utils/bidi.dart';
 
 class ProductDetailsScreen extends StatefulWidget {
   final FixedListing listing;
@@ -197,7 +200,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
       setState(() => _isFavorite = !next);
       messenger.showSnackBar(
         SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          content: Text(errorText(e)),
           backgroundColor: AppColors.error,
         ),
       );
@@ -236,6 +239,13 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
     if (!await requireAuth(context, reason: 'لحجز هذا المنتج')) return;
     if (!mounted) return;
 
+    // طلب مسبق من الخارج: لا حجز بلا موافقة صريحة على مدة الشحن.
+    final abroad = widget.listing.item.abroad;
+    final abroadAccepted =
+        abroad != null && await confirmAbroadTerms(context, abroad);
+    if (abroad != null && !abroadAccepted) return;
+    if (!mounted) return;
+
     final auth = Provider.of<AuthProvider>(context, listen: false);
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _isReserving = true);
@@ -251,6 +261,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
             variantId: _selectedVariant?.id,
             quantity: _quantity,
             deliveryLocationId: _deliveryResult?.locationId,
+            abroadTermsAccepted: abroadAccepted,
           ),
         );
         if (!mounted) return;
@@ -283,6 +294,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
           couponCollectionId: _offerMessageId == null ? _selectedCoupon?.id : null,
           deliveryLocationId: _deliveryResult?.locationId,
           offerMessageId: _offerMessageId,
+          abroadTermsAccepted: abroadAccepted,
         );
         if (!mounted) return;
         setState(() {
@@ -303,7 +315,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
       if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          content: Text(errorText(e)),
           backgroundColor: AppColors.error,
         ),
       );
@@ -338,7 +350,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('المنتج: ${widget.listing.item.title}'),
+              Text('المنتج: ${isolate(widget.listing.item.title)}'),
               const SizedBox(height: 6),
               Text('الكمية: $_quantity'),
               Text('العربون: $deposit IQD'),
@@ -553,6 +565,7 @@ class _ProductDetailsBody extends StatelessWidget {
                             Expanded(
                               child: Text(
                                 item.title,
+                                textDirection: titleDirectionOf(item.title),
                                 style: const TextStyle(
                                   fontSize: 23,
                                   fontWeight: FontWeight.w800,
@@ -648,6 +661,7 @@ class _ProductDetailsBody extends StatelessWidget {
                           const SizedBox(height: 10),
                           Text(
                             item.description,
+                            textDirection: textDirectionOf(item.description),
                             style: const TextStyle(
                               fontSize: 14,
                               height: 1.8,
@@ -696,6 +710,12 @@ class _ProductDetailsBody extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 20),
+                        ],
+                        // يُشحن من الخارج: قبل الضمان، فهو أول ما يحتاج
+                        // المشتري معرفته — متى يصل.
+                        if (item.abroad != null) ...[
+                          AbroadTermsBox(terms: item.abroad!),
+                          const SizedBox(height: 16),
                         ],
                         // بطاقة الضمان
                         _WarrantyCard(warrantyDays: item.warrantyDays),
@@ -1123,7 +1143,7 @@ class _BottomBar extends StatelessWidget {
                             const Icon(Icons.close_rounded,
                                 size: 16, color: AppColors.onSurfaceVariant)
                           else
-                            const Icon(Icons.chevron_left_rounded,
+                            const Icon(Icons.chevron_right_rounded,
                                 size: 18, color: AppColors.onSurfaceVariant),
                         ],
                       ),

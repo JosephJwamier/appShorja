@@ -3,6 +3,8 @@ import 'package:marketplace_app/widgets/app_network_image.dart';
 import '../../models/product_review.dart';
 import '../../theme/app_colors.dart';
 import 'star_rating_widget.dart';
+import '../../utils/bidi.dart';
+import '../system_nav_inset.dart';
 
 class ReviewCard extends StatefulWidget {
   final ProductReview review;
@@ -72,6 +74,7 @@ class _ReviewCardState extends State<ReviewCard> {
                       children: [
                         Text(
                           r.reviewer.username,
+                          textDirection: titleDirectionOf(r.reviewer.username),
                           style: const TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 14,
@@ -131,6 +134,7 @@ class _ReviewCardState extends State<ReviewCard> {
               onTap: () => setState(() => _expanded = !_expanded),
               child: Text(
                 comment,
+                textDirection: textDirectionOf(comment),
                 maxLines: _expanded ? null : 3,
                 overflow: _expanded ? null : TextOverflow.ellipsis,
                 style: const TextStyle(
@@ -201,33 +205,35 @@ void showImageFullScreen(BuildContext context, String url) {
   Navigator.push(
     context,
     MaterialPageRoute(
-      builder: (_) => Scaffold(
-        backgroundColor: Colors.black,
-        body: SafeArea(
-          child: Stack(
-            children: [
-              Center(
-                child: InteractiveViewer(
-                  child: AppNetworkImage(url, fit: BoxFit.contain),
-                ),
-              ),
-              Positioned(
-                top: 8,
-                right: 12,
-                child: GestureDetector(
-                  onTap: () => Navigator.pop(context),
-                  child: Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: const BoxDecoration(
-                      color: Colors.black54,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(Icons.close,
-                        color: Colors.white, size: 20),
+      builder: (_) => NavStripColor(
+        child: Scaffold(
+          backgroundColor: Colors.black,
+          body: SafeArea(
+            child: Stack(
+              children: [
+                Center(
+                  child: InteractiveViewer(
+                    child: AppNetworkImage(url, fit: BoxFit.contain),
                   ),
                 ),
-              ),
-            ],
+                Positioned(
+                  top: 8,
+                  right: 12,
+                  child: GestureDetector(
+                    onTap: () => Navigator.pop(context),
+                    child: Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: const BoxDecoration(
+                        color: Colors.black54,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.close,
+                          color: Colors.white, size: 20),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

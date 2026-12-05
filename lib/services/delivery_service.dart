@@ -14,8 +14,12 @@ class DeliveryService {
   // live token itself (and silently refreshes it on a 401).
 
   /// Seller sends a paid reservation off to the delivery company, instead of
-  /// cancelling it.
-  Future<DeliveryOrder> sendToDelivery({
+  /// cancelling it. The buyer's other paid orders from the same store to the
+  /// same address leave with it — one trip, one fee — unless the seller split
+  /// them off (see core.views.send_with_siblings). [sentCount] says how many
+  /// left, and [message] says it in the seller's words.
+  Future<({DeliveryOrder order, String message, int sentCount, int trips})>
+      sendToDelivery({
     required String accessToken,
     required int reservationId,
   }) async {
@@ -23,9 +27,34 @@ class DeliveryService {
         await _client.post('/reservations/$reservationId/send-to-delivery/');
     final data = jsonDecode(response.body) as Map<String, dynamic>;
     if (response.statusCode == 200 || response.statusCode == 201) {
-      return DeliveryOrder.fromJson(data['data'] as Map<String, dynamic>);
+      return (
+        order: DeliveryOrder.fromJson(data['data'] as Map<String, dynamic>),
+        message: data['message'] as String? ?? 'تم إسناد التوصيل لشركة التوصيل',
+        // An older server sends one order at a time and says nothing.
+        sentCount: data['sent_count'] as int? ?? 1,
+        trips: data['trips'] as int? ?? 1,
+      );
     }
     throw Exception(data['message'] ?? 'فشل إسناد الطلب لشركة التوصيل');
+  }
+
+  /// البائع يفصل طلباً عن بقية طلبات المشتري نفسه ليخرج وحده
+  /// ([separately] = true)، أو يعيده إليها (false).
+  Future<String> shipSeparately({
+    required int reservationId,
+    required bool separately,
+  }) async {
+    final response = await _client.post(
+      '/reservations/$reservationId/ship-separately/',
+      body: {'separately': separately},
+    );
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    if (response.statusCode == 200) {
+      return data['message'] as String? ??
+          (separately ? 'سيخرج هذا المنتج وحده' : 'عاد المنتج إلى الطلب المدموج');
+    }
+    throw Exception(data['message'] ??
+        (separately ? 'تعذّر فصل الطلب' : 'تعذّرت إعادة الدمج'));
   }
 
   /// البائع يسجّل أنه سلّم الطلب للمشتري يداً بيد: لا يلغيه المشتري وحده
@@ -40,6 +69,38 @@ class DeliveryService {
     throw Exception(data['message'] ?? 'تعذّر تسجيل التسليم');
   }
 
+  /// طلب من الخارج: البائع شحنه من بلد المصدر. يُرسل مرة ثانية لتصحيح رقم
+  /// التتبع ما لم يصل العراق.
+  Future<String> markAbroadShipped({
+    required int reservationId,
+    required String trackingNumber,
+    String? carrier,
+  }) async {
+    final response = await _client.post(
+      '/reservations/$reservationId/abroad-shipped/',
+      body: {
+        'tracking_number': trackingNumber,
+        if (carrier != null && carrier.trim().isNotEmpty) 'carrier': carrier,
+      },
+    );
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    if (response.statusCode == 200) {
+      return data['message'] as String? ?? 'سُجّل الشحن';
+    }
+    throw Exception(data['message'] ?? 'تعذّر تسجيل الشحن');
+  }
+
+  /// طلب من الخارج: وصل نقطة الاستلام في العراق.
+  Future<String> markAbroadArrived({required int reservationId}) async {
+    final response =
+        await _client.post('/reservations/$reservationId/abroad-arrived/');
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    if (response.statusCode == 200) {
+      return data['message'] as String? ?? 'سُجّل الوصول';
+    }
+    throw Exception(data['message'] ?? 'تعذّر تسجيل الوصول');
+  }
+
   /// البائع استعاد قطعة طلبٍ أُلغي بعد تسليمه يداً بيد، فتعود إلى المخزون.
   Future<String> markGoodsReturned({required int reservationId}) async {
     final response =
@@ -49,36 +110,6 @@ class DeliveryService {
       return data['message'] as String? ?? 'أُعيدت القطعة إلى المخزون';
     }
     throw Exception(data['message'] ?? 'تعذّر إعادة القطعة إلى المخزون');
-  }
-
-  /// Seller bundles several paid reservations for the same buyer/address
-  /// into as few delivery trips as fit the company's size cap — one
-  /// delivery fee per trip instead of one per reservation. The buyer is
-  /// refunded (or has their COD reduced) for the reservations that end up
-  /// riding along for free — see core.delivery_utils.combine_deliveries.
-  Future<({int trips, double refundedAmount, List<DeliveryOrder> orders})>
-      sendToDeliveryBatch({
-    required String accessToken,
-    required List<int> reservationIds,
-  }) async {
-    final response = await _client.post(
-      '/reservations/send-to-delivery-batch/',
-      body: {'reservation_ids': reservationIds},
-    );
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
-    if (response.statusCode == 200 || response.statusCode == 201) {
-      final orders = (data['data'] as List<dynamic>)
-          .cast<Map<String, dynamic>>()
-          .map((e) => DeliveryOrder.fromJson(e))
-          .toList();
-      return (
-        trips: data['trips'] as int,
-        refundedAmount:
-            double.tryParse(data['refunded_amount'].toString()) ?? 0,
-        orders: orders,
-      );
-    }
-    throw Exception(data['message'] ?? 'فشل دمج التوصيل');
   }
 
   /// Buyer presses "received" once the item has physically arrived. This

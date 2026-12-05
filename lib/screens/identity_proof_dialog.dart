@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
+import '../utils/bidi.dart';
 import 'verify_code_sheet.dart';
 
 /// Asks whoever holds the phone to show it is their account: the password, or
@@ -21,7 +22,7 @@ Future<Map<String, String>?> askIdentityProof(
   final done = await showVerifyCodeSheet(
     context,
     title: 'تأكيد هويتك',
-    subtitle: 'أرسلنا رمزاً مكوّناً من 6 أرقام عبر واتساب إلى $phone',
+    subtitle: 'أرسلنا رمزاً مكوّناً من 6 أرقام عبر واتساب إلى ${isolateLtr(phone)}',
     onSendCode: () async {
       final r = await AuthService().sendPhoneCode(phone: phone);
       return (success: r.success, message: r.message);

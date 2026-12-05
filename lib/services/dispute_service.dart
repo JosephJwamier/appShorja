@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import '../config/api_config.dart';
 import '../models/dispute.dart';
 import 'api_client.dart';
+import '../utils/error_text.dart';
 
 class DisputeService {
   final _client = ApiClient.instance;
@@ -50,7 +51,7 @@ class DisputeService {
         dispute: data == null ? null : Dispute.fromJson(data),
       );
     } catch (e) {
-      return (success: false, message: e.toString(), dispute: null);
+      return (success: false, message: errorText(e), dispute: null);
     }
   }
 

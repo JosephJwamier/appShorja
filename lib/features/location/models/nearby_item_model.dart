@@ -116,7 +116,7 @@ class NearbyItem {
       category: json['category'] != null
           ? ItemCategory.fromJson(json['category'] as Map<String, dynamic>)
           : null,
-      condition: json['condition'] as String? ?? 'good',
+      condition: json['condition'] as String? ?? 'unknown',
       quantity: json['quantity'] as int? ?? 1,
       status: json['status'] as String? ?? 'active',
       currentLocation: _parseLocation(json['current_location']),

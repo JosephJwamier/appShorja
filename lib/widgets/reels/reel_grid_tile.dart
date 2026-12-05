@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../models/reel.dart';
 import '../../theme/app_colors.dart';
 import '../app_network_image.dart';
+import '../../utils/bidi.dart';
 
 /// بلاطة ريل في شبكة الزائر — الصورة المصغّرة وعدّاد المشاهدات.
 ///
@@ -70,6 +71,7 @@ class ReelGridTile extends StatelessWidget {
                   ),
                   child: Text(
                     reel.store.name,
+                    textDirection: titleDirectionOf(reel.store.name),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(

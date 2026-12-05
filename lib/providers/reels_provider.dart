@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/reel.dart';
 import '../services/reel_service.dart';
+import '../utils/error_text.dart';
 
 /// Feed + owner-management state for Reels. Mirrors LiveSessionsProvider
 /// (lib/providers/live_sessions_provider.dart) for the pagination and
@@ -93,7 +94,7 @@ class ReelsProvider extends ChangeNotifier {
       _reels = result.reels;
       _hasMore = result.hasMore;
     } catch (e) {
-      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _errorMessage = errorText(e);
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -221,7 +222,7 @@ class ReelsProvider extends ChangeNotifier {
     try {
       _myReels = await _service.fetchMyReels(accessToken: accessToken);
     } catch (e) {
-      _myReelsError = e.toString().replaceFirst('Exception: ', '');
+      _myReelsError = errorText(e);
     } finally {
       _isLoadingMyReels = false;
       notifyListeners();
@@ -272,7 +273,7 @@ class ReelsProvider extends ChangeNotifier {
     } catch (e) {
       if (_storeReelsStoreId != storeId) return;
       _storeReels = [];
-      _storeReelsError = e.toString().replaceFirst('Exception: ', '');
+      _storeReelsError = errorText(e);
     } finally {
       _isLoadingStoreReels = false;
       notifyListeners();
@@ -328,7 +329,7 @@ class ReelsProvider extends ChangeNotifier {
       _savedReelsHasMore = result.hasMore;
     } catch (e) {
       _savedReels = [];
-      _savedReelsError = e.toString().replaceFirst('Exception: ', '');
+      _savedReelsError = errorText(e);
     } finally {
       _isLoadingSavedReels = false;
       notifyListeners();

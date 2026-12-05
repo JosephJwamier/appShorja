@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/representative_request.dart';
 import '../services/representative_service.dart';
+import '../utils/error_text.dart';
 
 class RepresentativeRequestsProvider extends ChangeNotifier {
   final RepresentativeService _service = RepresentativeService();
@@ -34,7 +35,7 @@ class RepresentativeRequestsProvider extends ChangeNotifier {
         accessToken: accessToken,
       );
     } catch (e) {
-      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _errorMessage = errorText(e);
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -109,7 +110,7 @@ class RepresentativeRequestsProvider extends ChangeNotifier {
         accessToken: accessToken,
       );
     } catch (e) {
-      _errorActive = e.toString().replaceFirst('Exception: ', '');
+      _errorActive = errorText(e);
     } finally {
       _isLoadingActive = false;
       notifyListeners();
@@ -124,7 +125,7 @@ class RepresentativeRequestsProvider extends ChangeNotifier {
     try {
       _sent = await _service.fetchSentRequests(accessToken: accessToken);
     } catch (e) {
-      _errorSent = e.toString().replaceFirst('Exception: ', '');
+      _errorSent = errorText(e);
     } finally {
       _isLoadingSent = false;
       notifyListeners();
@@ -181,7 +182,7 @@ class RepresentativeRequestsProvider extends ChangeNotifier {
     } catch (e) {
       return (
         success: false,
-        message: e.toString().replaceFirst('Exception: ', ''),
+        message: errorText(e),
       );
     }
   }

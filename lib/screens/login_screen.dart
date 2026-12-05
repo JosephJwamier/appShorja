@@ -126,6 +126,8 @@ class _LoginScreenState extends State<LoginScreen> {
                         TextField(
                           controller: _usernameController,
                           textAlign: TextAlign.right,
+                          // رقم (أو اسم مستخدم/بريد قديم) — كلها تُكتب من اليسار.
+                          textDirection: TextDirection.ltr,
                           style: const TextStyle(color: AppColors.onSurface),
                           decoration: _fieldDecoration(
                             hint: '07XXXXXXXXX',
@@ -135,10 +137,19 @@ class _LoginScreenState extends State<LoginScreen> {
 
                         const SizedBox(height: 20),
 
-                        // كلمة المرور + رابط النسيان
+                        // كلمة المرور + رابط النسيان. التسمية أولاً فتقف في
+                        // اليمين؛ كانت ثانيةً لتقع يميناً في شاشة من اليسار.
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
+                            const Text(
+                              'كلمة المرور',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.onSurface,
+                              ),
+                            ),
                             TextButton(
                               onPressed: () => Navigator.push(
                                 context,
@@ -158,14 +169,6 @@ class _LoginScreenState extends State<LoginScreen> {
                                   fontSize: 13,
                                   color: AppColors.primary,
                                 ),
-                              ),
-                            ),
-                            const Text(
-                              'كلمة المرور',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.onSurface,
                               ),
                             ),
                           ],
@@ -226,12 +229,12 @@ class _LoginScreenState extends State<LoginScreen> {
                                       strokeWidth: 2,
                                     ),
                                   )
+                                // النص ثم السهم: السهم في آخر السطر (اليسار)
+                                // ويشير إلى الأمام، أي إلى اليسار.
                                 : const Row(
                                     mainAxisAlignment:
                                         MainAxisAlignment.center,
                                     children: [
-                                      Icon(Icons.arrow_forward, size: 20),
-                                      SizedBox(width: 8),
                                       Text(
                                         'تسجيل الدخول',
                                         style: TextStyle(
@@ -239,6 +242,8 @@ class _LoginScreenState extends State<LoginScreen> {
                                           fontWeight: FontWeight.bold,
                                         ),
                                       ),
+                                      SizedBox(width: 8),
+                                      Icon(Icons.arrow_forward, size: 20),
                                     ],
                                   ),
                           ),

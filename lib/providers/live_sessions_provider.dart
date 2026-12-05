@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import '../models/live_session.dart';
 import '../services/live_session_service.dart';
+import '../utils/error_text.dart';
 
 class LiveSessionsProvider extends ChangeNotifier {
-  final LiveSessionService _service = LiveSessionService();
+  LiveSessionsProvider({LiveSessionService? service})
+      : _service = service ?? LiveSessionService();
+
+  final LiveSessionService _service;
 
   List<LiveSession> _sessions = [];
   bool _isLoading = false;
@@ -20,14 +24,26 @@ class LiveSessionsProvider extends ChangeNotifier {
   bool get hasMore => _hasMore;
   String get ordering => _ordering;
 
+  String? _status = 'live';
+
+  /// يزيد مع كل [loadSessions]: ضغطتان سريعتان على «الأكثر مشاهدة» ثم
+  /// «الأحدث» ترسلان طلبين، وقد يصل الأول آخراً. ردّ الطلب القديم يُهمَل
+  /// فيبقى الترتيب المعروض مطابقاً للزر المختار.
+  int _gen = 0;
+  DateTime? _moreFailedAt;
+
   Future<void> loadSessions({
     required String accessToken,
     String? ordering,
     String? status = 'live',
   }) async {
+    final gen = ++_gen;
     _isLoading = true;
+    _isLoadingMore = false;
     _errorMessage = null;
     _currentPage = 1;
+    _status = status;
+    _moreFailedAt = null;
     if (ordering != null) _ordering = ordering;
     notifyListeners();
 
@@ -38,18 +54,30 @@ class LiveSessionsProvider extends ChangeNotifier {
         status: status,
         page: 1,
       );
+      if (gen != _gen) return;
       _sessions = result.sessions;
       _hasMore = result.hasMore;
     } catch (e) {
-      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      if (gen != _gen) return;
+      _errorMessage = errorText(e);
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (gen == _gen) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
-  Future<void> loadMore({required String accessToken, String? status = 'live'}) async {
-    if (_isLoadingMore || !_hasMore) return;
+  /// الصفحة التالية، تُطلب من الشاشة عند الاقتراب من آخر الشبكة.
+  Future<void> loadMore({required String accessToken}) async {
+    if (_isLoading || _isLoadingMore || !_hasMore) return;
+    // بعد فشل لا نعيد مع كل حركة تمرير؛ ننتظر قليلاً.
+    final failedAt = _moreFailedAt;
+    if (failedAt != null &&
+        DateTime.now().difference(failedAt) < const Duration(seconds: 5)) {
+      return;
+    }
+    final gen = _gen;
     _isLoadingMore = true;
     notifyListeners();
 
@@ -57,17 +85,27 @@ class LiveSessionsProvider extends ChangeNotifier {
       final result = await _service.fetchLiveSessions(
         accessToken: accessToken,
         ordering: _ordering,
-        status: status,
+        status: _status,
         page: _currentPage + 1,
       );
+      if (gen != _gen) return;
       _currentPage++;
-      _sessions = [..._sessions, ...result.sessions];
+      // بثّ انتقل بين الصفحتين أثناء التمرير لا يظهر مرتين.
+      final seen = {for (final s in _sessions) s.id};
+      _sessions = [
+        ..._sessions,
+        ...result.sessions.where((s) => !seen.contains(s.id)),
+      ];
       _hasMore = result.hasMore;
+      _moreFailedAt = null;
     } catch (_) {
-      // silent fail — existing data stays visible
+      // الظاهر يبقى؛ المحاولة التالية بعد مهلة قصيرة.
+      if (gen == _gen) _moreFailedAt = DateTime.now();
     } finally {
-      _isLoadingMore = false;
-      notifyListeners();
+      if (gen == _gen) {
+        _isLoadingMore = false;
+        notifyListeners();
+      }
     }
   }
 

@@ -24,6 +24,9 @@ import '../../widgets/live/live_activity_ticker.dart';
 import '../../widgets/live/live_comments_panel.dart';
 import '../../widgets/live/live_product_control_sheets.dart';
 import '../../widgets/live/live_viewers_sheet.dart';
+import '../../utils/error_text.dart';
+import '../../utils/bidi.dart';
+import '../../widgets/system_nav_inset.dart';
 
 /// Store owner's live-broadcast control screen: publishes the camera feed
 /// to our media server over WHIP (see LiveBroadcastConnection), and
@@ -39,7 +42,7 @@ class LiveBroadcastScreen extends StatefulWidget {
   State<LiveBroadcastScreen> createState() => _LiveBroadcastScreenState();
 }
 
-class _LiveBroadcastScreenState extends State<LiveBroadcastScreen> {
+class _LiveBroadcastScreenState extends State<LiveBroadcastScreen> with NavStrip {
   final _service = LiveSessionService();
 
   LiveSession? _session;
@@ -105,7 +108,7 @@ class _LiveBroadcastScreenState extends State<LiveBroadcastScreen> {
       });
       if (_liveAuction != null) _startAuctionTicker();
     } catch (e) {
-      if (mounted) setState(() => _loadError = e.toString());
+      if (mounted) setState(() => _loadError = errorText(e));
       return;
     }
 
@@ -246,7 +249,7 @@ class _LiveBroadcastScreenState extends State<LiveBroadcastScreen> {
 
   String _mediaErrorText(Object error) => error is LiveMediaException
       ? error.message
-      : 'تعذّر بدء البث: $error';
+      : 'تعذّر بدء البث';
 
   /// يُسقط المقبس الحالي واشتراكه. يُنادى قبل كل محاولة اتصال جديدة وعند
   /// التخلّص، فلا يبقى اشتراكٌ قديم يُطلق onDone بعد أن قام بديله.
@@ -438,7 +441,7 @@ class _LiveBroadcastScreenState extends State<LiveBroadcastScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('حظر المستخدم؟'),
-        content: Text('لن يستطيع ${comment.username} التعليق أو مشاهدة هذا البث بعد الآن.'),
+        content: Text('لن يستطيع ${isolate(comment.username)} التعليق أو مشاهدة هذا البث بعد الآن.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('تراجع')),
           TextButton(

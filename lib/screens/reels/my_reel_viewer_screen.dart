@@ -5,6 +5,8 @@ import '../../providers/reels_provider.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/reels/reel_video_pager.dart';
+import '../../utils/bidi.dart';
+import '../../widgets/system_nav_inset.dart';
 
 /// The owner watching their own reels, full-screen, swiping vertically —
 /// opened by tapping a tile in [MyReelsScreen] and starting on that tile.
@@ -36,7 +38,7 @@ class MyReelViewerScreen extends StatefulWidget {
   State<MyReelViewerScreen> createState() => _MyReelViewerScreenState();
 }
 
-class _MyReelViewerScreenState extends State<MyReelViewerScreen> {
+class _MyReelViewerScreenState extends State<MyReelViewerScreen> with NavStrip {
   /// يصير خطأً أثناء وجود شاشة التعديل أو حوار الحذف فوقنا، فيتوقّف الفيديو
   /// بدل أن يظلّ يعمل — ويُسمع — خلفها.
   bool _isActive = true;
@@ -167,6 +169,7 @@ class _OwnerOverlay extends StatelessWidget {
                 const SizedBox(height: 8),
                 Text(
                   reel.caption,
+                  textDirection: textDirectionOf(reel.caption),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Colors.white, fontSize: 13),
@@ -189,7 +192,7 @@ class _OwnerOverlay extends StatelessWidget {
                       Flexible(
                         child: Text(
                           reel.item!.price != null
-                              ? '${reel.item!.title} — ${formatIqd(reel.item!.price!)}'
+                              ? '${isolate(reel.item!.title)} — ${formatIqd(reel.item!.price!)}'
                               : reel.item!.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,

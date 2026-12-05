@@ -5,6 +5,7 @@ import '../providers/chats_provider.dart';
 import '../theme/app_colors.dart';
 import '../utils/password_strength.dart';
 import '../widgets/password_strength_bar.dart';
+import '../widgets/gender_picker.dart';
 import '../services/legal_service.dart';
 import 'interests_selection_screen.dart';
 import '../utils/formatters.dart';
@@ -28,6 +29,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   // الموافقة الإلزامية على الشروط وسياسة الخصوصية قبل إنشاء الحساب.
   bool _acceptedTerms = false;
+
+  // مطلوب في هذه الشاشة، اختياري في الخادم (نسخ أقدم لا ترسله). منه تبدأ
+  // الاقتراحات قبل أن يفتح المستخدم أي منتج.
+  String _gender = '';
+  bool _genderMissing = false;
 
   bool _obscurePassword = true;
   bool _obscurePassword2 = true;
@@ -74,7 +80,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Future<void> _handleRegister() async {
-    if (!_formKey.currentState!.validate()) return;
+    final formOk = _formKey.currentState!.validate();
+    setState(() => _genderMissing = _gender.isEmpty);
+    if (!formOk || _genderMissing) return;
 
     // بوابة قانونية: لا يُنشأ الحساب دون موافقة صريحة.
     if (!_acceptedTerms) {
@@ -95,6 +103,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       phone: _phoneController.text.trim(),
       password: _passwordController.text,
       password2: _password2Controller.text,
+      gender: _gender,
       chatsProvider: chatsProvider,
     );
 
@@ -125,9 +134,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
             return SingleChildScrollView(
               child: Column(
                 children: [
-                  // سهم الرجوع
+                  // سهم الرجوع: في بداية السطر (اليمين)، ويشير إليه.
                   Align(
-                    alignment: Alignment.centerLeft,
+                    alignment: AlignmentDirectional.centerStart,
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
                       child: IconButton(
@@ -203,6 +212,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           ),
                           const SizedBox(height: 16),
 
+                          // الجنس
+                          GenderPicker(
+                            value: _gender,
+                            onChanged: (g) => setState(() {
+                              _gender = g;
+                              _genderMissing = false;
+                            }),
+                            errorText: _genderMissing ? 'اختر ذكر أو أنثى' : null,
+                          ),
+                          const SizedBox(height: 16),
+
                           // البريد الإلكترونيّ
                           TextFormField(
                             controller: _emailController,
@@ -231,6 +251,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             controller: _phoneController,
                             keyboardType: TextInputType.phone,
                             textAlign: TextAlign.right,
+                            textDirection: TextDirection.ltr,
                             style: const TextStyle(color: AppColors.onSurface),
                             decoration: _fieldDecoration('رقم الهاتف'),
                             validator: (value) {

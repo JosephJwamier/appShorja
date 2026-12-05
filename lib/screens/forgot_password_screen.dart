@@ -240,6 +240,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             controller: _phoneController,
             keyboardType: TextInputType.phone,
             textAlign: TextAlign.right,
+            textDirection: TextDirection.ltr,
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             decoration: const InputDecoration(
               labelText: 'رقم الهاتف',

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../models/location_model.dart';
 import '../../../../theme/app_colors.dart';
+import '../../../../utils/bidi.dart';
 
 class LocationCardWidget extends StatelessWidget {
   final LocationModel location;
@@ -87,6 +88,7 @@ class LocationCardWidget extends StatelessWidget {
                         Expanded(
                           child: Text(
                             location.name,
+                            textDirection: titleDirectionOf(location.name),
                             style: const TextStyle(
                               fontWeight: FontWeight.w600,
                               fontSize: 15,

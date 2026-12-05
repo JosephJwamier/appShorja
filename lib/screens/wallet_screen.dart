@@ -12,6 +12,7 @@ import '../widgets/wallet/withdraw_sheet.dart';
 import 'payment/payment_checkout_screen.dart';
 import 'wallet_activity_screen.dart';
 import '../utils/amount_input.dart';
+import '../utils/error_text.dart';
 
 class WalletScreen extends StatefulWidget {
   const WalletScreen({super.key});
@@ -111,7 +112,7 @@ class _WalletScreenState extends State<WalletScreen> {
       }
     } catch (e) {
       if (mounted) {
-        _toast(e.toString().replaceFirst('Exception: ', ''), AppColors.error);
+        _toast(errorText(e), AppColors.error);
       }
     } finally {
       if (mounted) setState(() => _depositing = false);
@@ -580,7 +581,7 @@ class _MoneyFlowLink extends StatelessWidget {
                   ],
                 ),
               ),
-              Icon(Icons.chevron_left_rounded, color: AppColors.onSurfaceVariant),
+              Icon(Icons.chevron_right_rounded, color: AppColors.onSurfaceVariant),
             ],
           ),
         ),

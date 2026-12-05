@@ -15,16 +15,15 @@ Future<({bool signedOut, Object? error})> _run(
     onTokensRefreshed: (_, _) {},
     onSessionExpired: () async => signedOut = true,
   );
-  await http.runWithClient(() async {
-    try {
-      await ApiClient.instance.get('/wallet/me/');
-    } catch (e) {
-      error = e;
-    }
-  },
-      () => MockClient((r) async => r.url.path.contains('refresh')
-          ? await refresh()
-          : http.Response('', 401)));
+  // ApiClient keeps one connection for the app, so the fake is handed to it
+  // directly instead of through http.runWithClient.
+  ApiClient.instance.httpClient = MockClient((r) async =>
+      r.url.path.contains('refresh') ? await refresh() : http.Response('', 401));
+  try {
+    await ApiClient.instance.get('/wallet/me/');
+  } catch (e) {
+    error = e;
+  }
   return (signedOut: signedOut, error: error);
 }
 

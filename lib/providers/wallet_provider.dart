@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/wallet.dart';
 import '../services/wallet_service.dart';
+import '../utils/error_text.dart';
 
 class WalletProvider extends ChangeNotifier {
   final WalletService _service = WalletService();
@@ -37,7 +38,7 @@ class WalletProvider extends ChangeNotifier {
       wallet = results[0] as Wallet;
       deposits = results[1] as List<Deposit>;
     } catch (e) {
-      errorMessage = e.toString().replaceFirst('Exception: ', '');
+      errorMessage = errorText(e);
     } finally {
       isLoading = false;
       notifyListeners();
@@ -58,7 +59,7 @@ class WalletProvider extends ChangeNotifier {
         updatedAt: DateTime.now(),
       );
     } catch (e) {
-      activityError = e.toString().replaceFirst('Exception: ', '');
+      activityError = errorText(e);
     }
     notifyListeners();
   }

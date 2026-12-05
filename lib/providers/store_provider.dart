@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../models/store.dart';
 import '../services/store_service.dart';
+import '../utils/error_text.dart';
 
 class StoreProvider extends ChangeNotifier {
   final StoreService _service = StoreService();
@@ -131,7 +132,7 @@ class StoreProvider extends ChangeNotifier {
     try {
       _myStore = await _service.fetchMyStore(accessToken: accessToken);
     } catch (e) {
-      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _errorMessage = errorText(e);
     } finally {
       _isLoading = false;
       notifyListeners();

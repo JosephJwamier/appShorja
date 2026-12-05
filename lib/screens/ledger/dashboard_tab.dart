@@ -7,6 +7,7 @@ import '../../providers/ledger_provider.dart';
 import '../../providers/store_provider.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/amount_input.dart';
+import '../../utils/bidi.dart';
 import '../../utils/formatters.dart';
 import '../../utils/share_helper.dart';
 import '../../widgets/ledger/sales_bar_chart.dart';
@@ -18,6 +19,7 @@ import 'ledger_entries_screen.dart';
 import 'quick_entry_sheet.dart';
 import '../reservations_screen.dart';
 import '../../widgets/store/owner_item_sheet.dart';
+import '../../widgets/text_controller_scope.dart';
 
 /// «لوحة» — أول تبويب في متجري، مرتّبة كما يفتحها التاجر كل يوم:
 ///   اليوم (المبيعات، الدرج، الهدف) ← الأزرار السريعة ← ما ينتظرك ←
@@ -78,43 +80,44 @@ class _StoreDashboardTabState extends State<StoreDashboardTab>
   }
 
   Future<void> _editGoal() async {
-    final controller =
-        TextEditingController(text: _goal == null ? '' : amountText(_goal!));
     final result = await showDialog<double>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('هدف المبيعات اليومي'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('كم تريد أن تبيع كل يوم؟ نُريك كم بقي لتصل إليه.',
-                style: TextStyle(fontSize: 13)),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              autofocus: true,
-              keyboardType: TextInputType.number,
-              inputFormatters: const [AmountInputFormatter()],
-              decoration: const InputDecoration(
-                  suffixText: 'IQD', border: OutlineInputBorder()),
+      builder: (ctx) => TextControllerScope(
+        initialText: _goal == null ? '' : amountText(_goal!),
+        builder: (ctx, controller) => AlertDialog(
+          title: const Text('هدف المبيعات اليومي'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('كم تريد أن تبيع كل يوم؟ نُريك كم بقي لتصل إليه.',
+                  style: TextStyle(fontSize: 13)),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                inputFormatters: const [AmountInputFormatter()],
+                decoration: const InputDecoration(
+                    suffixText: 'IQD', border: OutlineInputBorder()),
+              ),
+            ],
+          ),
+          actions: [
+            if (_goal != null)
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, 0.0),
+                child: const Text('بلا هدف'),
+              ),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('تراجع')),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, parseAmount(controller.text) ?? 0),
+              child: const Text('احفظ'),
             ),
           ],
         ),
-        actions: [
-          if (_goal != null)
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, 0.0),
-              child: const Text('بلا هدف'),
-            ),
-          TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('تراجع')),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, parseAmount(controller.text) ?? 0),
-            child: const Text('احفظ'),
-          ),
-        ],
       ),
     );
     if (result == null) return;
@@ -709,8 +712,8 @@ class _NeedsAction extends StatelessWidget {
         icon: v.quantity == 0 ? Icons.remove_shopping_cart_outlined : Icons.inventory_2_outlined,
         color: v.quantity == 0 ? AppColors.error : AppColors.tertiary,
         text: v.quantity == 0
-            ? 'نفد: ${v.itemTitle}${v.label.isEmpty ? '' : ' — ${v.label}'}'
-            : 'بقي ${v.quantity}: ${v.itemTitle}${v.label.isEmpty ? '' : ' — ${v.label}'}',
+            ? 'نفد: ${isolate(v.itemTitle)}${v.label.isEmpty ? '' : ' — ${isolate(v.label)}'}'
+            : 'بقي ${v.quantity}: ${isolate(v.itemTitle)}${v.label.isEmpty ? '' : ' — ${isolate(v.label)}'}',
         onTap: () => openOwnerItemById(context, v.itemId),
       ));
     }
@@ -743,8 +746,11 @@ class _ActionRow extends StatelessWidget {
           Icon(icon, size: 18, color: color),
           const SizedBox(width: 8),
           Expanded(child: Text(text, style: const TextStyle(fontSize: 13))),
+          // «التالي» في اتجاه القراءة. الأيقونة تنعكس في الشاشة العربية:
+          // chevron_right يشير فيها إلى اليسار. chevron_left كان صحيحاً
+          // حين كانت «متجري» من اليسار، وصار يشير إلى اليمين.
           if (onTap != null)
-            const Icon(Icons.chevron_left, size: 18, color: AppColors.onSurfaceVariant),
+            const Icon(Icons.chevron_right, size: 18, color: AppColors.onSurfaceVariant),
         ],
       ),
     );
@@ -799,8 +805,8 @@ class _Debtors extends StatelessWidget {
                       backgroundColor: AppColors.primaryFixed,
                       child: Text(c.name.trim().isEmpty ? '؟' : c.name.trim().characters.first, style: const TextStyle(color: AppColors.onPrimaryFixed, fontWeight: FontWeight.bold)),
                     ),
-                    title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                    subtitle: c.phone.isEmpty ? null : Text(c.phone),
+                    title: Text(c.name, textDirection: titleDirectionOf(c.name), style: const TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle: c.phone.isEmpty ? null : Text(isolateLtr(c.phone)),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -862,7 +868,7 @@ class _TopItems extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Row(
                 children: [
-                  Expanded(child: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  Expanded(child: Text(t.title, textDirection: titleDirectionOf(t.title), maxLines: 1, overflow: TextOverflow.ellipsis)),
                   Text('${t.units} قطعة', style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant)),
                   const SizedBox(width: 10),
                   Text(formatNum(t.total), style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -947,7 +953,7 @@ class _TrafficCard extends StatelessWidget {
               _ActionRow(
                 icon: Icons.visibility_outlined,
                 color: AppColors.tertiary,
-                text: '${row.title} — ${row.views} مشاهدة',
+                text: '${isolate(row.title)} — ${row.views} مشاهدة',
                 onTap: () => openOwnerItemById(context, row.itemId),
               ),
           ],
@@ -977,7 +983,7 @@ class _StaleCard extends StatelessWidget {
             _ActionRow(
               icon: Icons.hourglass_bottom,
               color: AppColors.onSurfaceVariant,
-              text: '${it.title} — ${it.days} يوماً',
+              text: '${isolate(it.title)} — ${it.days} يوماً',
               onTap: () => openOwnerItemById(context, it.itemId),
             ),
         ],

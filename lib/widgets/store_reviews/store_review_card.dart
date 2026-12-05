@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../models/store_review.dart';
 import '../../theme/app_colors.dart';
 import '../reviews/star_rating_widget.dart';
+import '../../utils/bidi.dart';
 
 class StoreReviewCard extends StatefulWidget {
   final StoreReview review;
@@ -69,6 +70,7 @@ class _StoreReviewCardState extends State<StoreReviewCard> {
                   children: [
                     Text(
                       r.reviewer.username,
+                      textDirection: titleDirectionOf(r.reviewer.username),
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 14,
@@ -119,6 +121,7 @@ class _StoreReviewCardState extends State<StoreReviewCard> {
               onTap: () => setState(() => _expanded = !_expanded),
               child: Text(
                 r.comment,
+                textDirection: textDirectionOf(r.comment),
                 maxLines: _expanded ? null : 3,
                 overflow: _expanded ? null : TextOverflow.ellipsis,
                 style: const TextStyle(

@@ -5,6 +5,8 @@ import '../services/dispute_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_network_image.dart';
 import '../widgets/dispute_images_picker.dart';
+import '../utils/bidi.dart';
+import '../widgets/system_nav_inset.dart';
 
 /// النزاع كاملاً: الشكوى، وما قاله الطرفان وما أرفقاه، وردٌّ جديد ما دام
 /// مفتوحاً. يعيد true إن أُضيف ردّ.
@@ -80,13 +82,16 @@ class _DisputeDetailScreenState extends State<DisputeDetailScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             Text(_dispute.title,
+                textDirection: titleDirectionOf(_dispute.title),
                 style: const TextStyle(
                     fontSize: 16, fontWeight: FontWeight.bold)),
             const SizedBox(height: 4),
             Text(_dispute.item.title,
+                textDirection: titleDirectionOf(_dispute.item.title),
                 style: const TextStyle(color: AppColors.onSurfaceVariant)),
             const SizedBox(height: 12),
-            Text(_dispute.description),
+            Text(_dispute.description,
+                textDirection: textDirectionOf(_dispute.description)),
             const Divider(height: 28),
             if (_dispute.replies.isEmpty)
               const Text('لا ردود بعد',
@@ -156,7 +161,7 @@ class _DisputeDetailScreenState extends State<DisputeDetailScreen> {
                   color: AppColors.primary)),
           if (r.text.isNotEmpty) ...[
             const SizedBox(height: 4),
-            Text(r.text),
+            Text(r.text, textDirection: textDirectionOf(r.text)),
           ],
           if (r.images.isNotEmpty) ...[
             const SizedBox(height: 8),
@@ -193,20 +198,22 @@ class _DisputeDetailScreenState extends State<DisputeDetailScreen> {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => Scaffold(
-          backgroundColor: Colors.black,
-          appBar: AppBar(
+        builder: (_) => NavStripColor(
+          child: Scaffold(
             backgroundColor: Colors.black,
-            foregroundColor: Colors.white,
-          ),
-          body: Center(
-            child: InteractiveViewer(
-              child: AppNetworkImage(
-                url,
-                fit: BoxFit.contain,
-                errorBuilder: (_, _, _) => const Icon(
-                    Icons.broken_image_outlined,
-                    color: Colors.white),
+            appBar: AppBar(
+              backgroundColor: Colors.black,
+              foregroundColor: Colors.white,
+            ),
+            body: Center(
+              child: InteractiveViewer(
+                child: AppNetworkImage(
+                  url,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => const Icon(
+                      Icons.broken_image_outlined,
+                      color: Colors.white),
+                ),
               ),
             ),
           ),

@@ -9,12 +9,15 @@ class CreateReservationRequest {
   final int? variantId;
   final int quantity;
   final int? deliveryLocationId;
+  /// The buyer agreed to the shipping window of an item from abroad.
+  final bool abroadTermsAccepted;
 
   const CreateReservationRequest({
     required this.itemId,
     this.variantId,
     this.quantity = 1,
     this.deliveryLocationId,
+    this.abroadTermsAccepted = false,
   });
 
   Map<String, dynamic> toJson() => {
@@ -22,6 +25,7 @@ class CreateReservationRequest {
     if (variantId != null) 'variant_id': variantId,
     'quantity': quantity,
     if (deliveryLocationId != null) 'delivery_location_id': deliveryLocationId,
+    if (abroadTermsAccepted) 'abroad_terms_accepted': true,
   };
 }
 

@@ -124,6 +124,30 @@ class ItemService {
     );
   }
 
+  /// «اكتشف المزيد»: كل المنتجات المعروضة، مرتّبة لهذا المستخدم على الخادم
+  /// — اهتماماته، ثم محافظته، ثم الباقي. صفحة بعد صفحة حتى آخر منتج.
+  Future<({List<FixedListing> listings, bool hasMore})> fetchDiscover({
+    int page = 1,
+    int pageSize = 20,
+  }) async {
+    final response = await _client
+        .get('/listings/fixed/discover/?page=$page&page_size=$pageSize');
+    if (response.statusCode != 200) {
+      throw Exception('تعذّر تحميل المنتجات');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw Exception('تعذّر تحميل المنتجات');
+    }
+    return (
+      listings: (decoded['results'] as List<dynamic>? ?? const [])
+          .cast<Map<String, dynamic>>()
+          .map(FixedListing.fromJson)
+          .toList(),
+      hasMore: decoded['next'] != null,
+    );
+  }
+
   /// يُخبر الخادم أن صفحة المنتج فُتحت: «شاهدتها مؤخراً» واهتمام بقسمه.
   /// لا ينتظره أحد ولا يُظهر خطأً: هو إشارة لا إجراء.
   Future<void> markViewed(int listingId) async {
@@ -230,6 +254,7 @@ class ItemService {
     int? locationId,
     List<Map<String, dynamic>>? options,
     List<Map<String, dynamic>>? variants,
+    Map<String, String>? abroadFields,
   }) async {
     final uri = Uri.parse('$baseUrl/items/');
     final request = http.MultipartRequest('POST', uri);
@@ -253,6 +278,8 @@ class ItemService {
       request.fields['options'] = jsonEncode(options);
       request.fields['variants'] = jsonEncode(variants ?? const []);
     }
+    // «يُشحن من الخارج» — انظر AbroadDraft.toFields.
+    if (abroadFields != null) request.fields.addAll(abroadFields);
 
     for (final image in images) {
       final bytes = await image.readAsBytes();
@@ -335,9 +362,13 @@ class ItemService {
 
   /// كل منتجاتي من `/items/mine/`: كل الصفحات، بلا المحذوفة. كان الجلب من
   /// قائمة الزوار يقرأ أول 20 فقط ويُرجع المحذوف معها.
+  ///
+  /// [onPage] يُستدعى بما وصل حتى الآن كلما بقيت صفحات بعده، ليعرض المتجر
+  /// الكبير أول مئة منتج دون انتظار الباقي.
   Future<List<Product>> fetchMyItems({
     required String accessToken,
     required int ownerId,
+    void Function(List<Product> soFar)? onPage,
   }) async {
     final all = <Product>[];
     String? path = '/items/mine/?page_size=100';
@@ -351,6 +382,7 @@ class ItemService {
       all.addAll((data['results'] as List<dynamic>)
           .map((item) => Product.fromJson(item as Map<String, dynamic>)));
       path = nextPagePath(data['next'] as String?);
+      if (path != null) onPage?.call(List.of(all));
     }
     return all;
   }
@@ -538,6 +570,7 @@ class ItemService {
     List<int> removeImageIds = const [],
     List<Map<String, dynamic>>? options,
     List<Map<String, dynamic>>? variants,
+    Map<String, String>? abroadFields,
   }) async {
     final uri = Uri.parse('$baseUrl/items/$itemId/');
     final request = http.MultipartRequest('PATCH', uri);
@@ -565,6 +598,7 @@ class ItemService {
       request.fields['options'] = jsonEncode(options);
       request.fields['variants'] = jsonEncode(variants ?? const []);
     }
+    if (abroadFields != null) request.fields.addAll(abroadFields);
 
     for (final image in newImages) {
       final bytes = await image.readAsBytes();
@@ -596,7 +630,15 @@ class ItemService {
     final response = await _client.delete('/items/$itemId/');
 
     if (response.statusCode != 204 && response.statusCode != 200) {
-      throw Exception('فشل حذف المنتج');
+      // الخادم يقول لماذا: «وعليه مزايدات»، «عليه طلب لم يكتمل». كان
+      // كل رفض يصير «فشل حذف المنتج» فلا يعرف البائع ما يفعل.
+      String? reason;
+      try {
+        final data = jsonDecode(response.body);
+        if (data is Map) reason = (data['message'] ?? data['detail'])?.toString();
+      } catch (_) {}
+      throw Exception(
+          reason == null || reason.isEmpty ? 'فشل حذف المنتج' : reason);
     }
   }
 

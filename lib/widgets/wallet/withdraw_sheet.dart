@@ -8,6 +8,8 @@ import '../../services/wallet_service.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/amount_input.dart';
 import '../../utils/formatters.dart';
+import '../../utils/error_text.dart';
+import '../../utils/bidi.dart';
 
 /// يطابق WITHDRAWAL_MIN على الخادم، وهو الحَكَم.
 const kMinWithdrawal = 5000.0;
@@ -71,7 +73,7 @@ class _WithdrawSheetState extends State<WithdrawSheet> {
       if (!mounted) return;
       setState(() {
         _sending = false;
-        _error = e.toString().replaceFirst('Exception: ', '');
+        _error = errorText(e);
       });
     }
   }
@@ -301,6 +303,7 @@ class _WithdrawCardState extends State<WithdrawCard> {
               ),
             if (w.status == 'rejected' && w.notes.isNotEmpty)
               Text(w.notes,
+                  textDirection: textDirectionOf(w.notes),
                   style: const TextStyle(
                       fontSize: 12, color: AppColors.onSurfaceVariant)),
           ],

@@ -12,6 +12,8 @@ import '../widgets/home/home_product_card.dart';
 import '../models/filter_params.dart';
 import 'filter_screen.dart';
 import 'store_profile_screen.dart';
+import '../utils/error_text.dart';
+import '../utils/bidi.dart';
 
 class SearchScreen extends StatefulWidget {
   final String initialQuery;
@@ -130,7 +132,7 @@ class _SearchScreenState extends State<SearchScreen>
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString().replaceFirst('Exception: ', '');
+          _error = errorText(e);
           _isLoading = false;
         });
       }
@@ -151,7 +153,8 @@ class _SearchScreenState extends State<SearchScreen>
           onPressed: () => Navigator.pop(context),
         ),
         title: Padding(
-          padding: const EdgeInsets.only(left: 4, right: 16),
+          // 4 بجانب زر الرجوع، و16 عند حافة الشاشة — على أي جهة كانا.
+          padding: const EdgeInsetsDirectional.only(start: 4, end: 16),
           child: TextField(
             controller: _controller,
             autofocus: true,
@@ -238,7 +241,7 @@ class _SearchScreenState extends State<SearchScreen>
     }
     if (!_hasSearched) return _buildIdle('ابحث عن أي منتج...');
     if (_productResults.isEmpty) {
-      return _buildEmpty('لا نتائج لـ "${_controller.text}"');
+      return _buildEmpty('لا نتائج لـ "${isolate(_controller.text)}"');
     }
     final cardWidth = (MediaQuery.sizeOf(context).width - 16 * 2 - 12) / 2;
     return GridView.builder(
@@ -264,7 +267,7 @@ class _SearchScreenState extends State<SearchScreen>
     }
     if (!_hasSearched) return _buildIdle('ابحث عن أي متجر...');
     if (_storeResults.isEmpty) {
-      return _buildEmpty('لا متاجر لـ "${_controller.text}"');
+      return _buildEmpty('لا متاجر لـ "${isolate(_controller.text)}"');
     }
     return ListView.separated(
       padding: const EdgeInsets.all(16),
@@ -382,11 +385,14 @@ class _StoreCard extends StatelessWidget {
             const SizedBox(width: 14),
             // معلومات المتجر
             Expanded(
+              // «البداية» يمين الآن والتطبيق كله من اليمين. كان «end»
+              // يعني اليمين حين كانت هذه الشاشة من اليسار.
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     store.name,
+                    textDirection: titleDirectionOf(store.name),
                     textAlign: TextAlign.right,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -400,7 +406,7 @@ class _StoreCard extends StatelessWidget {
                   if (store.description.isNotEmpty)
                     Text(
                       store.description,
-                      textAlign: TextAlign.right,
+                      textDirection: textDirectionOf(store.description),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -409,7 +415,6 @@ class _StoreCard extends StatelessWidget {
                     ),
                   const SizedBox(height: 6),
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       Container(
                         padding: const EdgeInsets.symmetric(
@@ -445,7 +450,7 @@ class _StoreCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            const Icon(Icons.chevron_left,
+            const Icon(Icons.chevron_right,
                 color: AppColors.onSurfaceVariant),
           ],
         ),

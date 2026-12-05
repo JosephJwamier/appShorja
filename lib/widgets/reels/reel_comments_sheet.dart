@@ -4,6 +4,8 @@ import '../../models/reel.dart';
 import '../../services/reel_service.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/formatters.dart';
+import '../../utils/error_text.dart';
+import '../../utils/bidi.dart';
 
 /// Reel comments as a standalone modal bottom sheet (fetch-on-open, no
 /// WebSocket) rather than the inline AnimatedList overlay LiveCommentsPanel
@@ -110,7 +112,7 @@ class _ReelCommentsSheetState extends State<_ReelCommentsSheet> {
       _scrollToHighlighted();
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      setState(() => _error = errorText(e));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -264,7 +266,7 @@ class _ReelCommentsSheetState extends State<_ReelCommentsSheet> {
                             maxLines: 4,
                             decoration: InputDecoration(
                               hintText: _replyTo != null
-                                  ? 'اكتب ردّك على ${_replyTo!.username}...'
+                                  ? 'اكتب ردّك على ${isolate(_replyTo!.username)}...'
                                   : 'أضف تعليقاً...',
                               counterText: '',
                               filled: true,
@@ -456,6 +458,7 @@ class _ReelCommentsSheetState extends State<_ReelCommentsSheet> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
                 child: Text(comment.content,
+                textDirection: textDirectionOf(comment.content),
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(color: AppColors.onSurfaceVariant)),
@@ -534,6 +537,7 @@ class _ReelCommentsSheetState extends State<_ReelCommentsSheet> {
                       Flexible(
                         child: Text(
                           comment.username,
+                          textDirection: titleDirectionOf(comment.username),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -558,7 +562,7 @@ class _ReelCommentsSheetState extends State<_ReelCommentsSheet> {
                       children: [
                         if (comment.replyToUsername != null)
                           TextSpan(
-                            text: '@${comment.replyToUsername} ',
+                            text: '${isolate('@${comment.replyToUsername}')} ',
                             style: const TextStyle(
                               color: AppColors.primary,
                               fontWeight: FontWeight.w600,
@@ -567,6 +571,7 @@ class _ReelCommentsSheetState extends State<_ReelCommentsSheet> {
                         TextSpan(text: comment.content),
                       ],
                     ),
+                    textDirection: textDirectionOf(comment.content),
                     style: TextStyle(fontSize: isReply ? 13.5 : 14.5, height: 1.4),
                   ),
                   TextButton(

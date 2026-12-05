@@ -12,6 +12,7 @@ import '../utils/formatters.dart';
 import '../widgets/live/live_store_avatar.dart';
 import 'product_details_screen.dart';
 import 'store_profile_screen.dart';
+import '../utils/bidi.dart';
 
 /// شاشة "متاجر تتابعها" — كل المتاجر التي يتابعها المستخدم مع معاينة منتجاتها.
 class FollowingStoresScreen extends StatefulWidget {
@@ -91,7 +92,7 @@ class _FollowingStoresScreenState extends State<FollowingStoresScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 itemCount: groups.length,
-                separatorBuilder: (_, __) => const Padding(
+                separatorBuilder: (_, _) => const Padding(
                   padding: EdgeInsets.symmetric(horizontal: 16),
                   child: Divider(
                       height: 32, color: AppColors.surfaceContainerHigh),
@@ -140,6 +141,7 @@ class _StoreSection extends StatelessWidget {
                       children: [
                         Text(
                           store.name,
+                          textDirection: titleDirectionOf(store.name),
                           textAlign: TextAlign.right,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -198,7 +200,7 @@ class _StoreSection extends StatelessWidget {
                         color: AppColors.primary,
                       ),
                     ),
-                    Icon(Icons.chevron_left, size: 16, color: AppColors.primary),
+                    Icon(Icons.chevron_right, size: 16, color: AppColors.primary),
                   ],
                 ),
               ),
@@ -213,7 +215,7 @@ class _StoreSection extends StatelessWidget {
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   itemCount: group.items.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 12),
+                  separatorBuilder: (_, _) => const SizedBox(width: 12),
                   itemBuilder: (_, i) => _ProductMiniCard(product: group.items[i]),
                 ),
         ),
@@ -245,7 +247,7 @@ class _StoreAvatar extends StatelessWidget {
             ? AppNetworkImage(
                 logo,
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => const Icon(
+                errorBuilder: (_, _, _) => const Icon(
                   Icons.storefront,
                   color: AppColors.onSurfaceVariant,
                 ),
@@ -346,7 +348,7 @@ class _ProductMiniCard extends StatelessWidget {
                   ? AppNetworkImage(
                       img,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => _fallback(),
+                      errorBuilder: (_, _, _) => _fallback(),
                     )
                   : _fallback(),
             ),
@@ -357,6 +359,7 @@ class _ProductMiniCard extends StatelessWidget {
                 children: [
                   Text(
                     product.title,
+                    textDirection: titleDirectionOf(product.title),
                     textAlign: TextAlign.right,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

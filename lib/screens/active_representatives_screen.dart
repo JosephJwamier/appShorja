@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/representative_request.dart';
 import '../providers/auth_provider.dart';
 import '../providers/representative_requests_provider.dart';
+import '../utils/bidi.dart';
 
 class ActiveRepresentativesScreen extends StatefulWidget {
   const ActiveRepresentativesScreen({super.key});
@@ -228,8 +229,8 @@ class _ActiveRepCardState extends State<_ActiveRepCard> {
         ),
         content: Text(
           widget.isOwnerView
-              ? 'هل تريد إنهاء مندوبيّة "${widget.representation.item.title}"؟ لن يستطيع ${widget.representation.representative.username} العمل كمندوب بعد ذلك.'
-              : 'هل تريد إلغاء مندوبيّتك لـ "${widget.representation.item.title}"؟ لن تستطيع البيع نيابة عن ${widget.representation.owner.username} بعد ذلك.',
+              ? 'هل تريد إنهاء مندوبيّة "${isolate(widget.representation.item.title)}"؟ لن يستطيع ${isolate(widget.representation.representative.username)} العمل كمندوب بعد ذلك.'
+              : 'هل تريد إلغاء مندوبيّتك لـ "${isolate(widget.representation.item.title)}"؟ لن تستطيع البيع نيابة عن ${isolate(widget.representation.owner.username)} بعد ذلك.',
         ),
         actions: [
           TextButton(
@@ -327,6 +328,7 @@ class _ActiveRepCardState extends State<_ActiveRepCard> {
                     children: [
                       Text(
                         item.title,
+                        textDirection: titleDirectionOf(item.title),
                         style: const TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 15,
@@ -344,6 +346,7 @@ class _ActiveRepCardState extends State<_ActiveRepCard> {
                           ),
                           Text(
                             otherParty.username,
+                            textDirection: titleDirectionOf(otherParty.username),
                             style: const TextStyle(
                               fontWeight: FontWeight.w600,
                               fontSize: 13,

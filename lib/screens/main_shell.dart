@@ -32,6 +32,8 @@ import 'resale_agreements_screen.dart';
 import '../features/location/screens/map_screen.dart';
 import '../features/location/screens/my_locations_screen.dart';
 import '../utils/auth_gate.dart';
+import '../utils/bidi.dart';
+import '../widgets/system_nav_inset.dart';
 
 /// مفتاح عام يتيح لأي شاشة مدفوعة فوق [MainShell] تبديل التبويب النشط
 /// (مثلاً عند الضغط على شريط تنقّل مطابق ظاهر أسفل شاشة فرعية).
@@ -59,7 +61,11 @@ class MainShell extends StatefulWidget {
   State<MainShell> createState() => MainShellState();
 }
 
-class MainShellState extends State<MainShell> {
+class MainShellState extends State<MainShell> with NavStrip {
+  /// تحت شريط التبويبات السفلي: لونه، فيبدوان شريطاً واحداً.
+  @override
+  Color get navStripColor => AppColors.surfaceContainerLowest;
+
   int _currentIndex = ShellTab.home;
 
   // مفاتيح لكل تبويب يحمّل بيانات — تُستخدم للوصول إلى State الخاص بالتبويب
@@ -289,9 +295,8 @@ class _AccountTab extends StatelessWidget {
     final resalePending =
         context.watch<TransfersProvider>().pendingReceivedCount;
 
-    // التبويب مبنيّ داخل MainShell (الذي يُبنى بدون Directionality صريح، أي
-    // LTR افتراضيًا) — لذا نغلّفه بـ RTL هنا صراحةً ليتطابق ترتيب العناصر
-    // (وخاصةً سهم chevron_left) مع تصميم عربي سليم.
+    // التطبيق عربي من MaterialApp (locale: ar)، وهذا الغلاف بقي من قبل ذلك.
+    // سهم «التالي» هو chevron_right: ينعكس في العربية فيشير إلى اليسار.
     return Directionality(
       textDirection: TextDirection.rtl,
       child: SafeArea(
@@ -374,6 +379,7 @@ class _AccountTab extends StatelessWidget {
             Center(
               child: Text(
                 auth.user?.displayName ?? 'مستخدم',
+                textDirection: titleDirectionOf(auth.user?.displayName ?? 'مستخدم'),
                 style: const TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.bold,
@@ -601,13 +607,13 @@ class _AccountTile extends StatelessWidget {
                   ),
                   const SizedBox(width: 6),
                   const Icon(
-                    Icons.chevron_left,
+                    Icons.chevron_right,
                     color: AppColors.onSurfaceVariant,
                   ),
                 ],
               )
             : const Icon(
-                Icons.chevron_left,
+                Icons.chevron_right,
                 color: AppColors.onSurfaceVariant,
               ),
         onTap: onTap,

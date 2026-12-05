@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../models/reel.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/formatters.dart';
+import '../../utils/bidi.dart';
 
 /// The like/comment/tag/share + store-info chrome drawn over a reel's video,
 /// styled after live_viewer_screen.dart's dark overlay (semi-transparent
@@ -166,6 +167,7 @@ class ReelOverlay extends StatelessWidget {
                       Flexible(
                         child: Text(
                           reel.store.name,
+                          textDirection: titleDirectionOf(reel.store.name),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -179,6 +181,7 @@ class ReelOverlay extends StatelessWidget {
                   const SizedBox(height: 6),
                   Text(
                     reel.caption,
+                    textDirection: textDirectionOf(reel.caption),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(color: Colors.white, fontSize: 13),
@@ -197,7 +200,7 @@ class ReelOverlay extends StatelessWidget {
                           child: Text.rich(
                             TextSpan(children: [
                               TextSpan(
-                                text: '${reel.topComment!.username}: ',
+                                text: '${isolate(reel.topComment!.username)}: ',
                                 style: TextStyle(
                                   fontWeight: FontWeight.bold,
                                   color: reel.topComment!.isStoreOwner
@@ -205,7 +208,7 @@ class ReelOverlay extends StatelessWidget {
                                       : Colors.white,
                                 ),
                               ),
-                              TextSpan(text: reel.topComment!.content),
+                              TextSpan(text: isolate(reel.topComment!.content)),
                             ]),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -390,7 +393,7 @@ class _ProductTagState extends State<_ProductTag> {
                     const SizedBox(width: 6),
                     Flexible(
                       child: Text(
-                        priceText.isEmpty ? item.title : '${item.title} — $priceText',
+                        priceText.isEmpty ? item.title : '${isolate(item.title)} — $priceText',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(color: Colors.white, fontSize: 12),
@@ -429,6 +432,7 @@ class _ProductTagState extends State<_ProductTag> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(item.title,
+                              textDirection: titleDirectionOf(item.title),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(

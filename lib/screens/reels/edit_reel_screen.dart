@@ -7,6 +7,7 @@ import '../../services/reel_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/app_network_image.dart';
 import '../../widgets/reels/tag_item_picker_sheet.dart';
+import '../../utils/bidi.dart';
 
 /// Editing an already-published reel: caption and tagged product only.
 ///
@@ -293,7 +294,7 @@ class _EditReelScreenState extends State<EditReelScreen> {
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+            child: Text(title, textDirection: titleDirectionOf(title), maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
           TextButton(
             onPressed: _isSaving ? null : _pickTaggedItem,

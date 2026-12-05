@@ -30,6 +30,10 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # التطبيق عربي: النوافذ والقوائم المنبثقة ومنتقي التاريخ من اليمين،
+  # وأزرار Material («إلغاء»، «حسناً») بالعربية.
+  flutter_localizations:
+    sdk: flutter
 
   cupertino_icons: ^1.0.8
   provider: ^6.1.5+1

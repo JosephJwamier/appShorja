@@ -11,6 +11,8 @@ import '../utils/formatters.dart';
 import '../widgets/store/store_badges.dart';
 import 'create_listing_screen.dart';
 import 'store_chat_screen.dart';
+import '../utils/bidi.dart';
+import '../widgets/text_controller_scope.dart';
 
 class ResaleAgreementsScreen extends StatefulWidget {
   const ResaleAgreementsScreen({super.key});
@@ -310,34 +312,36 @@ class _AgreementCardState extends State<_AgreementCard> {
   Future<void> _confirmReceived() async {
     var quantity = a.heldQuantity;
     if (a.heldQuantity > 1) {
-      final ctrl = TextEditingController(text: '${a.heldQuantity}');
       final picked = await showDialog<int>(
         context: context,
-        builder: (ctx) => Directionality(
-          textDirection: TextDirection.rtl,
-          child: AlertDialog(
-            title: const Text('كم قطعة استلمت؟'),
-            content: TextField(
-              controller: ctrl,
-              keyboardType: TextInputType.number,
-              decoration:
-                  InputDecoration(helperText: 'من 1 إلى ${a.heldQuantity}'),
+        builder: (ctx) => TextControllerScope(
+          initialText: '${a.heldQuantity}',
+          builder: (ctx, ctrl) => Directionality(
+            textDirection: TextDirection.rtl,
+            child: AlertDialog(
+              title: const Text('كم قطعة استلمت؟'),
+              content: TextField(
+                controller: ctrl,
+                keyboardType: TextInputType.number,
+                decoration:
+                    InputDecoration(helperText: 'من 1 إلى ${a.heldQuantity}'),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('إلغاء'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    final n = parseAmount(ctrl.text)?.toInt();
+                    if (n != null && n >= 1 && n <= a.heldQuantity) {
+                      Navigator.pop(ctx, n);
+                    }
+                  },
+                  child: const Text('التالي'),
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('إلغاء'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  final n = parseAmount(ctrl.text)?.toInt();
-                  if (n != null && n >= 1 && n <= a.heldQuantity) {
-                    Navigator.pop(ctx, n);
-                  }
-                },
-                child: const Text('التالي'),
-              ),
-            ],
           ),
         ),
       );
@@ -384,7 +388,7 @@ class _AgreementCardState extends State<_AgreementCard> {
             const SizedBox(height: 12),
             _ApprovePreviewRow(
               icon: Icons.inventory_2_outlined,
-              text: 'خصم ${a.quantity} من مخزون "${a.item.name}"',
+              text: 'خصم ${a.quantity} من مخزون "${isolate(a.item.name)}"',
             ),
             const SizedBox(height: 8),
             _ApprovePreviewRow(
@@ -398,7 +402,7 @@ class _AgreementCardState extends State<_AgreementCard> {
             _ApprovePreviewRow(
               icon: Icons.add_business_outlined,
               text:
-                  'إنشاء منتج جديد بملكية كاملة لـ "${a.reseller.username}" بكمية ${a.quantity}',
+                  'إنشاء منتج جديد بملكية كاملة لـ "${isolate(a.reseller.username)}" بكمية ${a.quantity}',
             ),
           ],
         ),
@@ -424,38 +428,37 @@ class _AgreementCardState extends State<_AgreementCard> {
   }
 
   Future<void> _showRejectDialog() async {
-    final ctrl = TextEditingController();
-
-    final confirmed = await showDialog<bool>(
+    // null = إلغاء؛ نصّ (قد يكون فارغاً) = رفض بهذا السبب.
+    final reason = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('رفض الطلب'),
-        content: TextField(
-          controller: ctrl,
-          maxLines: 3,
-          decoration: InputDecoration(
-            labelText: 'سبب الرفض (اختياري)',
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      builder: (ctx) => TextControllerScope(
+        builder: (ctx, ctrl) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text('رفض الطلب'),
+          content: TextField(
+            controller: ctrl,
+            maxLines: 3,
+            decoration: InputDecoration(
+              labelText: 'سبب الرفض (اختياري)',
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+              child: const Text('رفض'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('رفض'),
-          ),
-        ],
       ),
     );
 
-    final reason = ctrl.text.trim();
-    ctrl.dispose();
-    if (confirmed != true || !mounted) return;
+    if (reason == null || !mounted) return;
     final token = context.read<AuthProvider>().accessToken!;
     await _doAction(() => context.read<TransfersProvider>().reject(
       token: token,
@@ -525,6 +528,7 @@ class _AgreementCardState extends State<_AgreementCard> {
                   children: [
                     Text(
                       a.item.name,
+                      textDirection: titleDirectionOf(a.item.name),
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 15,
@@ -872,7 +876,7 @@ class _ResultingItemBanner extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'منتجك الجديد: ${item.name}',
+                  'منتجك الجديد: ${isolate(item.name)}',
                   style: const TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w700,
@@ -950,6 +954,7 @@ class _UserRow extends StatelessWidget {
       Flexible(
         child: Text(
           username,
+          textDirection: titleDirectionOf(username),
           style: const TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w600,

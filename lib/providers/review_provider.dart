@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../models/product_review.dart';
 import '../services/review_service.dart';
+import '../utils/error_text.dart';
 
 class ReviewProvider extends ChangeNotifier {
   final int itemId;
@@ -41,7 +42,7 @@ class ReviewProvider extends ChangeNotifier {
     try {
       _reviews = await _service.fetchReviews(itemId: itemId);
     } catch (e) {
-      _error = e.toString().replaceFirst('Exception: ', '');
+      _error = errorText(e);
     } finally {
       _isLoadingReviews = false;
       notifyListeners();

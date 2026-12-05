@@ -38,6 +38,10 @@ class LiveSessionItem {
 
   /// لا شركة توصيل تحصّل الباقي عند الباب: يُدفع الثمن كاملاً الآن.
   final bool payInFull;
+
+  /// كم قطعة يمكن حجزها من البث الآن — حدّ عدّاد الكمية في نافذة الحجز.
+  /// null من خادم قديم لا يرسلها: يبقى الحكم للخادم عند الحجز.
+  final int? availableQuantity;
   final int order;
   final String status; // queued / now_showing / sold_out / skipped
 
@@ -49,6 +53,7 @@ class LiveSessionItem {
     required this.price,
     required this.depositAmount,
     this.payInFull = false,
+    this.availableQuantity,
     required this.order,
     required this.status,
   });
@@ -56,7 +61,7 @@ class LiveSessionItem {
   bool get isNowShowing => status == 'now_showing';
   bool get isSoldOut => status == 'sold_out';
 
-  LiveSessionItem copyWith({String? status}) {
+  LiveSessionItem copyWith({String? status, int? availableQuantity}) {
     return LiveSessionItem(
       id: id,
       itemId: itemId,
@@ -65,6 +70,7 @@ class LiveSessionItem {
       price: price,
       depositAmount: depositAmount,
       payInFull: payInFull,
+      availableQuantity: availableQuantity ?? this.availableQuantity,
       order: order,
       status: status ?? this.status,
     );
@@ -80,6 +86,7 @@ class LiveSessionItem {
       price: _toDouble(json['price']),
       depositAmount: _toDouble(json['deposit_amount']),
       payInFull: json['pay_in_full'] as bool? ?? false,
+      availableQuantity: json['available_quantity'] as int?,
       order: json['order'] as int? ?? 0,
       status: json['status'] as String? ?? 'queued',
     );

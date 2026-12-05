@@ -9,6 +9,7 @@ import '../theme/app_colors.dart';
 import '../utils/formatters.dart';
 import 'store_chat_screen.dart';
 import '../utils/amount_input.dart';
+import '../utils/bidi.dart';
 
 /// Small sheet that lets a buyer propose a total price for a quantity of an
 /// item, shown when they tap "قدّم عرضاً" on the product page. Sends the
@@ -191,6 +192,7 @@ class _MakeOfferSheetState extends State<_MakeOfferSheet> {
                           const SizedBox(height: 2),
                           Text(
                             item.title,
+                            textDirection: titleDirectionOf(item.title),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(

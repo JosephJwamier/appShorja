@@ -5,7 +5,6 @@ import 'package:url_launcher/url_launcher.dart';
 import 'dart:async';
 import '../config/deep_link_config.dart';
 import '../models/auction.dart';
-import '../models/product.dart';
 import '../models/representative_request.dart';
 import '../models/store.dart';
 import '../providers/auth_provider.dart';
@@ -15,6 +14,7 @@ import '../providers/my_items_provider.dart';
 import '../providers/representative_requests_provider.dart';
 import '../services/auction_service.dart';
 import '../services/item_service.dart';
+import '../utils/bidi.dart';
 import '../utils/formatters.dart';
 import '../utils/share_helper.dart';
 import '../theme/app_colors.dart';
@@ -29,6 +29,7 @@ import 'manage_coupons_screen.dart';
 import 'product_details_screen.dart';
 import 'store_profile_screen.dart';
 import '../widgets/store/store_badges.dart';
+import '../utils/error_text.dart';
 
 class MyStoreScreen extends StatefulWidget {
   const MyStoreScreen({super.key});
@@ -93,7 +94,7 @@ class _MyStoreScreenState extends State<MyStoreScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _auctionsError = e.toString().replaceFirst('Exception: ', '');
+        _auctionsError = errorText(e);
         _auctionsLoading = false;
       });
     }
@@ -101,49 +102,54 @@ class _MyStoreScreenState extends State<MyStoreScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.surface,
-      body: Consumer<StoreProvider>(
-        builder: (context, provider, _) {
-          if (provider.isLoading && provider.myStore == null) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (provider.errorMessage != null && provider.myStore == null) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.error_outline,
-                        size: 50, color: AppColors.error),
-                    const SizedBox(height: 12),
-                    Text(provider.errorMessage!, textAlign: TextAlign.center),
-                    const SizedBox(height: 12),
-                    ElevatedButton(
-                      onPressed: _load,
-                      child: const Text('إعادة المحاولة'),
-                    ),
-                  ],
+    // التطبيق كله عربي (locale في MaterialApp)، فهذا تأكيد لا أكثر، مثل
+    // بقية الشاشات.
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: AppColors.surface,
+        body: Consumer<StoreProvider>(
+          builder: (context, provider, _) {
+            if (provider.isLoading && provider.myStore == null) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (provider.errorMessage != null && provider.myStore == null) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.error_outline,
+                          size: 50, color: AppColors.error),
+                      const SizedBox(height: 12),
+                      Text(provider.errorMessage!, textAlign: TextAlign.center),
+                      const SizedBox(height: 12),
+                      ElevatedButton(
+                        onPressed: _load,
+                        child: const Text('إعادة المحاولة'),
+                      ),
+                    ],
+                  ),
                 ),
+              );
+            }
+            if (provider.myStore == null) {
+              return SafeArea(child: _CreateStorePrompt(onRefresh: _load));
+            }
+            return _StoreView(
+              store: provider.myStore!,
+              dateFormatter: formatDateAr,
+              onRefresh: _load,
+              auctions: _AuctionsData(
+                items: _auctions,
+                loading: _auctionsLoading,
+                error: _auctionsError,
+                reload: _loadAuctions,
               ),
             );
-          }
-          if (provider.myStore == null) {
-            return SafeArea(child: _CreateStorePrompt(onRefresh: _load));
-          }
-          return _StoreView(
-            store: provider.myStore!,
-            dateFormatter: formatDateAr,
-            onRefresh: _load,
-            auctions: _AuctionsData(
-              items: _auctions,
-              loading: _auctionsLoading,
-              error: _auctionsError,
-              reload: _loadAuctions,
-            ),
-          );
-        },
+          },
+        ),
       ),
     );
   }
@@ -404,6 +410,7 @@ class _StoreInfoHeader extends StatelessWidget {
             children: [
               Text(
                 store.name,
+                textDirection: titleDirectionOf(store.name),
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontSize: 22,
@@ -574,28 +581,6 @@ class _StoreInfoHeader extends StatelessWidget {
   }
 }
 
-/// فلاتر تبويب المنتجات: المفتاح، والتسمية، وما يدخل فيه.
-const _productFilters = <(String, String, OwnerItemState?)>[
-  ('all', 'الكل', null),
-  ('active', 'نشط', OwnerItemState.active),
-  ('paused', 'متوقف', OwnerItemState.paused),
-  ('draft', 'مسوّدة', OwnerItemState.draft),
-  ('reserved', 'محجوز', OwnerItemState.reserved),
-  ('sold', 'مباع', OwnerItemState.sold),
-];
-
-/// منتجات تبقى في القائمة بعد الفلتر والبحث. منفصلة ليُختبر منطقها وحده.
-List<Product> filterOwnerProducts(
-    List<Product> items, OwnerItemState? state, String query) {
-  final q = query.trim().toLowerCase();
-  return items.where((p) {
-    if (state != null && ownerStateOf(p) != state) return false;
-    if (q.isEmpty) return true;
-    return p.title.toLowerCase().contains(q) ||
-        (p.nameAr ?? '').toLowerCase().contains(q);
-  }).toList();
-}
-
 // تبويب المنتجات — منتجاتي الأصليّة + المنتجات التي أُمثّلها كمندوب
 class _ProductsTab extends StatefulWidget {
   const _ProductsTab();
@@ -653,7 +638,7 @@ class _ProductsTabState extends State<_ProductsTab>
       if (mounted) {
         messenger.showSnackBar(
           SnackBar(
-            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            content: Text(errorText(e)),
             backgroundColor: AppColors.error,
           ),
         );
@@ -709,6 +694,7 @@ class _ProductsTabState extends State<_ProductsTab>
         }
 
         final shown = filterOwnerProducts(myItems.items, _filter, _query);
+        final counts = countOwnerProducts(myItems.items);
         final searching = _filter != null || _query.trim().isNotEmpty;
 
         return CustomScrollView(
@@ -772,10 +758,10 @@ class _ProductsTabState extends State<_ProductsTab>
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   children: [
-                    for (final f in _productFilters) ...[
+                    for (final f in kOwnerProductFilters) ...[
                       ChoiceChip(
                         label: Text(
-                            '${f.$2} ${f.$3 == null ? myItems.items.length : myItems.items.where((p) => ownerStateOf(p) == f.$3).length}'),
+                            '${f.$2} ${counts[f.$3] ?? 0}'),
                         selected: _filter == f.$3,
                         onSelected: (_) => setState(() => _filter = f.$3),
                         visualDensity: VisualDensity.compact,
@@ -867,7 +853,7 @@ class _SectionHeader extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
       child: Align(
-        alignment: Alignment.centerRight,
+        alignment: AlignmentDirectional.centerStart,
         child: Text(
           title,
           style: const TextStyle(
@@ -922,7 +908,7 @@ class _AuctionsTabState extends State<_AuctionsTab>
       builder: (ctx) => AlertDialog(
         title: const Text('إلغاء المزاد'),
         content: Text(
-            'يُلغى مزاد «${auction.item.title}» ويعود المنتج مسوّدة. يمكنك طرحه من جديد لاحقاً.'),
+            'يُلغى مزاد «${isolate(auction.item.title)}» ويعود المنتج مسوّدة. يمكنك طرحه من جديد لاحقاً.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -1028,7 +1014,7 @@ class _AboutTab extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             store.description,
-            textAlign: TextAlign.right,
+            textDirection: textDirectionOf(store.description),
             style: const TextStyle(
               fontSize: 15,
               height: 1.7,
@@ -1080,6 +1066,7 @@ class _AboutTab extends StatelessWidget {
                   icon: Icons.phone_outlined,
                   label: 'رقم الهاتف',
                   value: store.phoneNumber,
+                  ltrValue: true,
                   onTap: () => _launchPhone(store.phoneNumber),
                 ),
               ],
@@ -1089,6 +1076,7 @@ class _AboutTab extends StatelessWidget {
                   icon: Icons.chat_outlined,
                   label: 'واتساب',
                   value: store.whatsappNumber,
+                  ltrValue: true,
                   onTap: () => _launchWhatsapp(store.whatsappNumber),
                 ),
               ],
@@ -1248,17 +1236,20 @@ class _StoreAuctionCard extends StatelessWidget {
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                // الشاشة صارت من اليمين: «البداية» هي اليمين. كانت البطاقة
+                // تُبنى على «النهاية» ونصّ مُحاذى يميناً لتبدو عربية في شاشة
+                // من اليسار، والترتيب داخل الصفوف معكوس للسبب نفسه.
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
                         Expanded(
                           child: Text(
                             auction.item.title,
+                            textDirection: titleDirectionOf(auction.item.title),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.right,
                             style: const TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.bold,
@@ -1280,16 +1271,7 @@ class _StoreAuctionCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
                       children: [
-                        Text(
-                          'IQD',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: AppColors.onSurfaceVariant,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
                         Text(
                           formatNum(auction.currentPrice),
                           style: const TextStyle(
@@ -1298,13 +1280,37 @@ class _StoreAuctionCard extends StatelessWidget {
                             color: AppColors.primary,
                           ),
                         ),
+                        const SizedBox(width: 4),
+                        Text(
+                          'IQD',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppColors.onSurfaceVariant,
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 6),
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
                       children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.groups,
+                                size: 14,
+                                color: AppColors.onSurfaceVariant),
+                            const SizedBox(width: 4),
+                            Text(
+                              '${auction.bidCount} مزايد',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
                         if (!auction.isEnded) ...[
+                          const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 8, vertical: 3),
@@ -1338,24 +1344,7 @@ class _StoreAuctionCard extends StatelessWidget {
                               ],
                             ),
                           ),
-                          const SizedBox(width: 8),
                         ],
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '${auction.bidCount} مزايد',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.onSurfaceVariant,
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            const Icon(Icons.groups,
-                                size: 14,
-                                color: AppColors.onSurfaceVariant),
-                          ],
-                        ),
                       ],
                     ),
                     if (_canEdit || _canRelist)
@@ -1468,15 +1457,23 @@ class _CoverHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cover = store.fullCoverUrl;
+    // الغلاف يبدأ من أعلى الشاشة تحت شريط الحالة، وطوله يزيد بقدره، فتبقى
+    // الأزرار في أعلاه على كل هاتف وبينها وبين الشعار المسافة نفسها.
+    //
+    // كان ارتفاعه ثابتاً (180) ومُوسَّطاً في صندوق 220: فيبدأ على بعد 20
+    // من أعلى الشاشة بشريط فاتح فوقه، ثم يُضاف ارتفاع شريط الحالة فوق
+    // ذلك — فتنزل الأزرار إلى وسط الغلاف ملاصقة للشعار.
+    final topInset = MediaQuery.paddingOf(context).top;
+    final coverHeight = 150 + topInset;
     return SizedBox(
-      height: 220,
+      height: coverHeight + 40,
       child: Stack(
         clipBehavior: Clip.none,
-        alignment: Alignment.center,
+        alignment: Alignment.topCenter,
         children: [
           ClipRect(
             child: SizedBox(
-              height: 180,
+              height: coverHeight,
               width: double.infinity,
               child: Stack(
                 fit: StackFit.expand,
@@ -1488,38 +1485,39 @@ class _CoverHeader extends StatelessWidget {
                           errorBuilder: (_, _, _) => _gradientBg(),
                         )
                       : _gradientBg(),
-                  SafeArea(
-                    bottom: false,
+                  // مثل صفحة المتجر عند الزبون: الرجوع في اليمين، والمعاينة
+                  // والمشاركة في اليسار (الشاشة كلها من اليمين الآن).
+                  Align(
+                    alignment: Alignment.topCenter,
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      padding: EdgeInsets.fromLTRB(12, topInset + 8, 12, 0),
                       child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Row(
-                            children: [
-                              _circleIcon(
-                                context,
-                                Icons.share,
-                                () => _share(context),
-                              ),
-                              const SizedBox(width: 8),
-                              _circleIcon(
-                                context,
-                                Icons.visibility_outlined,
-                                () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) =>
-                                        StoreProfileScreen(store: store),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
                           _circleIcon(
                             context,
-                            Icons.arrow_forward_ios,
+                            Icons.arrow_back_ios_new,
                             () => Navigator.maybePop(context),
+                            tooltip: 'رجوع',
+                          ),
+                          const Spacer(),
+                          _circleIcon(
+                            context,
+                            Icons.visibility_outlined,
+                            () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    StoreProfileScreen(store: store),
+                              ),
+                            ),
+                            tooltip: 'اعرض متجرك كما يراه الزبون',
+                          ),
+                          const SizedBox(width: 8),
+                          _circleIcon(
+                            context,
+                            Icons.share,
+                            () => _share(context),
+                            tooltip: 'شارك متجرك',
                           ),
                         ],
                       ),
@@ -1614,16 +1612,21 @@ class _CoverHeader extends StatelessWidget {
   }
 
   Widget _circleIcon(
-      BuildContext context, IconData icon, VoidCallback onTap) {
-    return Material(
-      color: AppColors.surface.withValues(alpha: 0.9),
-      shape: const CircleBorder(),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Icon(icon, size: 20, color: AppColors.onSurface),
+      BuildContext context, IconData icon, VoidCallback onTap,
+      {required String tooltip}) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: AppColors.surface.withValues(alpha: 0.9),
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: Padding(
+            // 10 + 20 + 10 = 40: أصغر زر يُضغط بالإبهام دون أن يُخطئ.
+            padding: const EdgeInsets.all(10),
+            child: Icon(icon, size: 20, color: AppColors.onSurface),
+          ),
         ),
       ),
     );
@@ -1665,11 +1668,16 @@ class _InfoRow extends StatelessWidget {
   final String label;
   final String value;
   final VoidCallback? onTap;
+
+  /// رقم هاتف: يُكتب من اليسار وإلا قُلب «+964» إلى آخره. التاريخ والموقع
+  /// عربيان، وكتابتهما من اليسار كانت تقلب «4 ديسمبر 2026» إلى «2026 ديسمبر 4».
+  final bool ltrValue;
   const _InfoRow({
     required this.icon,
     required this.label,
     required this.value,
     this.onTap,
+    this.ltrValue = false,
   });
 
   @override
@@ -1682,11 +1690,13 @@ class _InfoRow extends StatelessWidget {
             style: const TextStyle(
                 color: AppColors.onSurfaceVariant, fontSize: 14)),
         const SizedBox(width: 6),
+        // القيمة في نهاية السطر (يساره) مقابل التسمية في بدايته.
         Expanded(
           child: Text(
             value,
-            textAlign: TextAlign.right,
-            textDirection: TextDirection.ltr,
+            textAlign: TextAlign.left,
+            textDirection:
+                ltrValue ? TextDirection.ltr : textDirectionOf(value),
             style: TextStyle(
               fontWeight: FontWeight.w600,
               fontSize: 14,
@@ -1830,13 +1840,13 @@ class _StoreProductCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.all(10),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     title,
+                    textDirection: titleDirectionOf(title),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
                     style: const TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.bold,

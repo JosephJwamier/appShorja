@@ -14,6 +14,10 @@ class User {
   final String bio;
   final DateTime? dateOfBirth;
 
+  /// 'male' أو 'female'، و'' لمن لم يُجب (أو حين يعرض غيرُه حسابه: الخادم
+  /// لا يرسله إلا لصاحبه).
+  final String gender;
+
   /// Badge kinds of this user's store (founder, verified, gold…), in the
   /// server's display order. Empty for users without a store.
   final List<String> storeBadges;
@@ -35,6 +39,7 @@ class User {
     this.avatarUrl,
     this.bio = '',
     this.dateOfBirth,
+    this.gender = '',
     this.storeBadges = const [],
     this.storeName = '',
   });
@@ -72,6 +77,7 @@ class User {
     String? avatarUrl,
     String? bio,
     DateTime? dateOfBirth,
+    String? gender,
   }) =>
       User(
         id: id,
@@ -86,6 +92,7 @@ class User {
         avatarUrl: avatarUrl ?? this.avatarUrl,
         bio: bio ?? this.bio,
         dateOfBirth: dateOfBirth ?? this.dateOfBirth,
+        gender: gender ?? this.gender,
         storeBadges: storeBadges,
         storeName: storeName,
       );
@@ -106,6 +113,7 @@ class User {
       dateOfBirth: json['date_of_birth'] != null
           ? DateTime.tryParse(json['date_of_birth'] as String)
           : null,
+      gender: json['gender'] as String? ?? '',
       storeBadges: (json['store_badges'] as List<dynamic>? ?? const [])
           .map((e) => e.toString())
           .toList(),
@@ -126,5 +134,6 @@ class User {
     'avatar_url': avatarUrl,
     'bio': bio,
     'date_of_birth': dateOfBirth?.toIso8601String().split('T').first,
+    'gender': gender,
   };
 }

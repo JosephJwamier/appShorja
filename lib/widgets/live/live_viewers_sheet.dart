@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../models/live_session_viewer.dart';
 import '../../services/live_session_service.dart';
 import '../../theme/app_colors.dart';
+import '../../utils/bidi.dart';
 
 /// Store-owner-only sheet opened by tapping the live viewer-count chip —
 /// searchable, paginated list of everyone who has watched this session,
@@ -151,7 +152,7 @@ class _LiveViewersSheetState extends State<LiveViewersSheet> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('حظر المستخدم؟'),
-        content: Text('لن يستطيع ${viewer.username} التعليق أو مشاهدة هذا البث بعد الآن.'),
+        content: Text('لن يستطيع ${isolate(viewer.username)} التعليق أو مشاهدة هذا البث بعد الآن.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('تراجع')),
           TextButton(
@@ -281,7 +282,7 @@ class _LiveViewersSheetState extends State<LiveViewersSheet> {
             .withValues(alpha: 0.15),
         child: Icon(Icons.person, color: viewer.isWatching ? AppColors.success : Colors.grey),
       ),
-      title: Text(viewer.username, textAlign: TextAlign.right),
+      title: Text(viewer.username, textDirection: titleDirectionOf(viewer.username), textAlign: TextAlign.right),
       subtitle: Wrap(
         alignment: WrapAlignment.end,
         spacing: 6,

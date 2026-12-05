@@ -6,13 +6,16 @@ import '../models/live_session.dart';
 import '../services/auction_service.dart';
 import '../services/item_service.dart';
 import '../services/live_session_service.dart';
+import '../utils/error_text.dart';
 
 /// Everything the home page shows, section by section, and the endless
 /// «اكتشف المزيد» grid under them.
 ///
-/// The grid is «مقترح لك» carried on (its first ten are the strip above),
-/// then the newest of everything once the ranked pool runs out. Nothing in it
-/// repeats what a section above already showed.
+/// The grid is the whole shop, in the order the server picks for this person
+/// (`/listings/fixed/discover/`): their interests, then their governorate,
+/// then everything else. What a section above already shows is not dropped —
+/// it waits and closes the grid, so every product is in it once and a small
+/// catalogue never leaves it empty.
 ///
 /// A refresh fetches first and swaps after, so the page never empties and
 /// jumps while it waits.
@@ -22,6 +25,7 @@ class HomeFeedProvider extends ChangeNotifier {
   final _live = LiveSessionService();
 
   static const stripSize = 10;
+  static const _pageSize = 20;
 
   List<FixedListing> recommended = [];
   List<FixedListing> recentlyViewed = [];
@@ -46,10 +50,10 @@ class HomeFeedProvider extends ChangeNotifier {
   bool _loaded = false;
   bool get loaded => _loaded;
 
-  int _recPage = 1;
-  bool _recDone = false;
-  int _generalPage = 0;
-  final Set<int> _seen = {};
+  int _discoverPage = 0;
+  final Set<int> _inGrid = {};
+  final Set<int> _above = {};
+  List<FixedListing> _later = [];
   int _generation = 0;
 
   void clear() {
@@ -63,6 +67,7 @@ class HomeFeedProvider extends ChangeNotifier {
     personalized = false;
     topCategoryIds = [];
     discover = [];
+    _later = [];
     error = null;
     moreError = null;
     hasMore = true;
@@ -78,7 +83,8 @@ class HomeFeedProvider extends ChangeNotifier {
       notifyListeners();
     }
 
-    final recFuture = _items.fetchHomeRecommendations(pageSize: 20);
+    final recFuture = _items.fetchHomeRecommendations(pageSize: _pageSize);
+    final discoverFuture = _items.fetchDiscover(pageSize: _pageSize);
     final dealsFuture = _safe(() async => (await _items.fetchDeals()).listings);
     final liveFuture = _safe(() async => (await _live.fetchLiveSessions(
             accessToken: token, status: 'live'))
@@ -105,12 +111,17 @@ class HomeFeedProvider extends ChangeNotifier {
         : Future.value(<FixedListing>[]);
 
     HomeRecommendations rec;
-    var recFailed = false;
     try {
       rec = await recFuture;
     } catch (e) {
       rec = HomeRecommendations.empty;
-      recFailed = true;
+    }
+    ({List<FixedListing> listings, bool hasMore})? first;
+    String? discoverError;
+    try {
+      first = await discoverFuture;
+    } catch (e) {
+      discoverError = errorText(e);
     }
     final results = await Future.wait<Object>([
       dealsFuture, liveFuture, auctionsFuture, recentFuture, nearFuture,
@@ -126,11 +137,11 @@ class HomeFeedProvider extends ChangeNotifier {
 
     // Above the grid, top to bottom, each shown once: what you opened, then
     // what is picked for you, then deals, then your governorate.
-    final above = <int>{};
+    _above.clear();
     List<FixedListing> fresh(List<FixedListing> list, {int? max}) {
       final out = <FixedListing>[];
       for (final l in list) {
-        if (above.add(l.id)) out.add(l);
+        if (_above.add(l.id)) out.add(l);
         if (max != null && out.length >= max) break;
       }
       return out;
@@ -141,25 +152,37 @@ class HomeFeedProvider extends ChangeNotifier {
     deals = fresh(deals);
     nearMe = fresh(results[4] as List<FixedListing>);
 
-    _seen
-      ..clear()
-      ..addAll(above);
-    _recPage = 1;
-    _recDone = !rec.hasMore;
-    _generalPage = 0;
-    discover = rec.listings.where((l) => _seen.add(l.id)).toList();
-    hasMore = true;
+    _inGrid.clear();
+    _later = [];
+    discover = [];
+    _discoverPage = 1;
+    hasMore = first?.hasMore ?? true;
     moreError = null;
+    if (first != null) _take(first.listings);
+    if (first != null && !first.hasMore) _close();
+
     // The page is only «failed» when nothing at all came back.
-    error = recFailed && discover.isEmpty && deals.isEmpty && live.isEmpty
-        ? 'تعذّر تحميل المنتجات — تحقّق من الاتصال'
+    error = discoverError != null &&
+            discover.isEmpty &&
+            recommended.isEmpty &&
+            deals.isEmpty &&
+            live.isEmpty
+        ? discoverError
         : null;
+    if (discoverError != null && error == null) {
+      // The sections came; the grid's first page did not. Offer the retry
+      // under the grid instead of blanking the page.
+      moreError = discoverError;
+      _discoverPage = 0;
+    }
     loadingFirst = false;
     _loaded = true;
     notifyListeners();
 
-    // A short first page (most of it went to the strips): fill the grid.
-    if (discover.length < 8) await loadMore(token: token);
+    // A short first page (most of it is in the strips above): fill the grid.
+    if (first != null && discover.length < 8 && hasMore) {
+      await loadMore(token: token);
+    }
   }
 
   Future<void> loadMore({required String token}) async {
@@ -169,45 +192,42 @@ class HomeFeedProvider extends ChangeNotifier {
     moreError = null;
     notifyListeners();
     try {
-      // Pages whose every listing was already shown add nothing: keep going a
-      // few pages rather than stop with an empty spinner.
+      // A page that only holds what the strips show adds nothing now: keep
+      // going a few pages rather than stop on an empty spinner.
       var added = 0;
       for (var tries = 0; tries < 4 && added == 0 && hasMore; tries++) {
-        final List<FixedListing> page;
-        if (!_recDone) {
-          _recPage++;
-          final rec = await _items.fetchHomeRecommendations(
-              page: _recPage, pageSize: 20);
-          page = rec.listings;
-          if (!rec.hasMore) _recDone = true;
-        } else {
-          _generalPage++;
-          final result = await _items.fetchFixedListingsPaginated(
-            accessToken: token,
-            page: _generalPage,
-            extra: const {'exclude_mine': 'true'},
-          );
-          page = result.listings;
-          if (!result.hasMore) hasMore = false;
-        }
+        final page = await _items.fetchDiscover(
+            page: _discoverPage + 1, pageSize: _pageSize);
         if (gen != _generation) return;
-        // The general list also carries reserved items: nobody can buy those.
-        final fresh = page
-            .where((l) => l.item.status == 'active' && _seen.add(l.id))
-            .toList();
-        discover = [...discover, ...fresh];
-        added += fresh.length;
+        _discoverPage++;
+        added += _take(page.listings);
+        if (!page.hasMore) added += _close();
       }
     } catch (e) {
-      if (gen == _generation) {
-        moreError = e.toString().replaceFirst('Exception: ', '');
-      }
+      if (gen == _generation) moreError = errorText(e);
     } finally {
       if (gen == _generation) {
         loadingMore = false;
         notifyListeners();
       }
     }
+  }
+
+  /// Adds one page to the grid; returns how many went in now.
+  int _take(List<FixedListing> page) {
+    final split = splitDiscoverPage(page, inGrid: _inGrid, above: _above);
+    discover = [...discover, ...split.now];
+    _later = [..._later, ...split.later];
+    return split.now.length;
+  }
+
+  /// The shop has no more pages: what the strips showed closes the grid.
+  int _close() {
+    final n = _later.length;
+    discover = [...discover, ..._later];
+    _later = [];
+    hasMore = false;
+    return n;
   }
 
   static Future<List<T>> _safe<T>(Future<List<T>> Function() run) async {
@@ -218,6 +238,25 @@ class HomeFeedProvider extends ChangeNotifier {
       return <T>[];
     }
   }
+}
+
+/// One page of «اكتشف المزيد», split in two: what goes in the grid now, and
+/// what a section above already shows (kept for the end of the grid).
+///
+/// Each listing enters the grid once — `inGrid` remembers it, the waiting
+/// ones included. A reserved one is skipped: nobody can buy it.
+({List<FixedListing> now, List<FixedListing> later}) splitDiscoverPage(
+  List<FixedListing> page, {
+  required Set<int> inGrid,
+  required Set<int> above,
+}) {
+  final now = <FixedListing>[];
+  final later = <FixedListing>[];
+  for (final l in page) {
+    if (l.item.status != 'active' || !inGrid.add(l.id)) continue;
+    (above.contains(l.id) ? later : now).add(l);
+  }
+  return (now: now, later: later);
 }
 
 /// The categories row, the person's strongest first, the rest as they were.

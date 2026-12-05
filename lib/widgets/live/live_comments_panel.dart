@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../models/live_comment.dart';
 import '../../theme/app_colors.dart';
+import '../../utils/bidi.dart';
 
 /// Presentational live-comments overlay (pinned comment, list, quick replies,
 /// input) shared by the broadcast and viewer screens. All state (the comment
@@ -167,7 +168,7 @@ class _LiveCommentsPanelState extends State<LiveCommentsPanel> {
     final actions = <(IconData, String, VoidCallback)>[
       if (_canPin()) (Icons.push_pin_outlined, 'تثبيت أعلى التعليقات', () => widget.onPin!(comment)),
       if (_canDelete(comment)) (Icons.delete_outline, 'حذف التعليق', () => widget.onDelete!(comment)),
-      if (_canBan(comment)) (Icons.block, 'حظر ${comment.username}', () => widget.onBan!(comment)),
+      if (_canBan(comment)) (Icons.block, 'حظر ${isolate(comment.username)}', () => widget.onBan!(comment)),
     ];
     if (actions.isEmpty) return;
     await showModalBottomSheet<void>(
@@ -181,6 +182,7 @@ class _LiveCommentsPanelState extends State<LiveCommentsPanel> {
               Padding(
                 padding: const EdgeInsets.all(12),
                 child: Text(comment.content,
+                textDirection: textDirectionOf(comment.content),
                     maxLines: 2, overflow: TextOverflow.ellipsis),
               ),
               for (final a in actions)
@@ -253,6 +255,7 @@ class _LiveCommentsPanelState extends State<LiveCommentsPanel> {
                       children: [
                         Flexible(
                           child: Text(comment.username,
+                              textDirection: titleDirectionOf(comment.username),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -280,6 +283,7 @@ class _LiveCommentsPanelState extends State<LiveCommentsPanel> {
                     ),
                     const SizedBox(height: 1),
                     Text(comment.content,
+                        textDirection: textDirectionOf(comment.content),
                         style: const TextStyle(
                             fontSize: 14.5,
                             height: 1.3,
@@ -335,9 +339,9 @@ class _LiveCommentsPanelState extends State<LiveCommentsPanel> {
             child: Text.rich(
               TextSpan(children: [
                 TextSpan(
-                    text: '${pinned.username}: ',
+                    text: '${isolate(pinned.username)}: ',
                     style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.gold)),
-                TextSpan(text: pinned.content),
+                TextSpan(text: isolate(pinned.content)),
               ]),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,

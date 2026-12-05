@@ -16,6 +16,7 @@ import '../../widgets/reels/reel_video_pager.dart';
 import 'reel_interactions.dart';
 import '../product_details_screen.dart';
 import '../store_profile_screen.dart';
+import '../../utils/error_text.dart';
 
 /// أي قائمة ريلزات تخصّ المشاهد تملكها [ReelsProvider] — متجرٌ واحد، أو
 /// مفضلته.
@@ -255,7 +256,7 @@ class _ReelListViewerScreenState extends State<ReelListViewerScreen>
       if (!mounted) return;
       provider.applySaveUpdate(reel.id, wasSaved);
       messenger.showSnackBar(
-        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+        SnackBar(content: Text(errorText(e))),
       );
     }
   }

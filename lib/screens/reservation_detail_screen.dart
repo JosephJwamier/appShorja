@@ -14,6 +14,11 @@ import 'disputes_screen.dart';
 import 'file_dispute_screen.dart';
 import 'print_delivery_label_screen.dart';
 import 'product_details_screen.dart';
+import '../utils/error_text.dart';
+import '../widgets/product/abroad_order_card.dart';
+import '../utils/bidi.dart';
+import '../widgets/text_controller_scope.dart';
+import '../widgets/system_nav_inset.dart';
 
 const _months = [
   'يناير',
@@ -197,7 +202,7 @@ class ReservationDetailScreen extends StatelessWidget {
       builder: (dialogContext) => AlertDialog(
         title: const Text('سلّمت الطلب يداً بيد؟'),
         content: Text(
-          'اضغط فقط إن كان "${reservation.item.title}" بيد المشتري الآن. '
+          'اضغط فقط إن كان "${isolate(reservation.item.title)}" بيد المشتري الآن. '
           'بعدها لا يستطيع المشتري الإلغاء وحده، ويُحوَّل المبلغ إليك بعد '
           '${reservation.warrantyDays} يوم إن لم يفتح نزاعاً.',
         ),
@@ -225,7 +230,7 @@ class ReservationDetailScreen extends StatelessWidget {
     } catch (e) {
       messenger.showSnackBar(
         SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          content: Text(errorText(e)),
           backgroundColor: AppColors.error,
         ),
       );
@@ -240,7 +245,7 @@ class ReservationDetailScreen extends StatelessWidget {
       builder: (dialogContext) => AlertDialog(
         title: const Text('استلمت القطعة من المشتري؟'),
         content: Text(
-          'اضغط فقط إن عاد "${reservation.item.title}" إلى يدك. '
+          'اضغط فقط إن عاد "${isolate(reservation.item.title)}" إلى يدك. '
           'تعود ${reservation.quantity} قطعة إلى مخزونك ويستطيع غيره شراءها.',
         ),
         actions: [
@@ -267,9 +272,125 @@ class ReservationDetailScreen extends StatelessWidget {
     } catch (e) {
       messenger.showSnackBar(
         SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          content: Text(errorText(e)),
           backgroundColor: AppColors.error,
         ),
+      );
+    }
+  }
+
+  /// طلب من الخارج: البائع يكتب رقم التتبع (وشركة الشحن إن شاء).
+  Future<void> _handleAbroadShipped(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    final a = reservation.abroad!;
+    // null = تراجع؛ وإلا (رقم التتبع، شركة الشحن).
+    final typed = await showDialog<(String, String)>(
+      context: context,
+      builder: (dialogContext) => TextControllerScope(
+        initialText: a.trackingNumber ?? '',
+        builder: (_, tracking) => TextControllerScope(
+          initialText: a.carrier ?? '',
+          builder: (_, carrier) => AlertDialog(
+            title: Text(a.shippedAt == null ? 'شحنت الطلب؟' : 'تصحيح رقم التتبع'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (a.shippedAt == null)
+                  const Text(
+                    'بعد تسجيل الشحن لا يستطيع المشتري إلغاء الطلب، إلا إن تأخّر '
+                    'عن المدة التي وعدت بها بأسبوع.',
+                    style: TextStyle(fontSize: 13),
+                  ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: tracking,
+                  textDirection: TextDirection.ltr,
+                  decoration: const InputDecoration(
+                    labelText: 'رقم التتبع',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: carrier,
+                  decoration: const InputDecoration(
+                    labelText: 'شركة الشحن (اختياري)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('تراجع'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext,
+                    (tracking.text.trim(), carrier.text.trim())),
+                child: const Text('حفظ'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (typed == null) return;
+    final (number, carrierName) = typed;
+    try {
+      final message = await DeliveryService().markAbroadShipped(
+        reservationId: reservation.id,
+        trackingNumber: number,
+        carrier: carrierName,
+      );
+      messenger.showSnackBar(
+        SnackBar(content: Text(message), backgroundColor: AppColors.success),
+      );
+      await onRefresh();
+      if (context.mounted) navigator.pop();
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(errorText(e)), backgroundColor: AppColors.error),
+      );
+    }
+  }
+
+  Future<void> _handleAbroadArrived(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('وصل الطلب العراق؟'),
+        content: const Text(
+          'اضغط إن وصلت البضاعة نقطة الاستلام. يُبلَّغ المشتري، وتُرسله بعدها '
+          'مع شركة التوصيل.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('لا'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('نعم، وصل'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final message = await DeliveryService()
+          .markAbroadArrived(reservationId: reservation.id);
+      messenger.showSnackBar(
+        SnackBar(content: Text(message), backgroundColor: AppColors.success),
+      );
+      await onRefresh();
+      if (context.mounted) navigator.pop();
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(errorText(e)), backgroundColor: AppColors.error),
       );
     }
   }
@@ -374,6 +495,19 @@ class ReservationDetailScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _buildHeroCard(s, awaitingCod),
+                if (r.abroad != null) ...[
+                  const SizedBox(height: 14),
+                  AbroadOrderCard(
+                    order: r.abroad!,
+                    isBuyer: isBuyer,
+                    isSeller: isSeller,
+                    isOpen: r.status == 'completed',
+                    paidAt: r.completedAt,
+                    receivedAt: r.deliveryOrder?.deliveredAt ?? r.handedOverAt,
+                    onMarkShipped: () => _handleAbroadShipped(context),
+                    onMarkArrived: () => _handleAbroadArrived(context),
+                  ),
+                ],
                 if (r.proofScreenshotUrl != null) ...[
                   const SizedBox(height: 14),
                   _buildProofCard(context),
@@ -482,6 +616,7 @@ class ReservationDetailScreen extends StatelessWidget {
               children: [
                 Text(
                   r.item.title,
+                  textDirection: titleDirectionOf(r.item.title),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -666,6 +801,7 @@ class ReservationDetailScreen extends StatelessWidget {
               const SizedBox(height: 2),
               Text(
                 username,
+                textDirection: titleDirectionOf(username),
                 style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.bold,
@@ -940,7 +1076,7 @@ class ReservationDetailScreen extends StatelessWidget {
                 const SizedBox(width: 6),
                 const Icon(Icons.map_outlined, size: 18, color: AppColors.primary),
                 const Icon(
-                  Icons.chevron_left_rounded,
+                  Icons.chevron_right_rounded,
                   size: 18,
                   color: AppColors.onSurfaceVariant,
                 ),
@@ -1028,6 +1164,7 @@ class ReservationDetailScreen extends StatelessWidget {
             children: [
               Text(
                 name,
+                textDirection: titleDirectionOf(name),
                 style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
               ),
               if (mapsUrl != null) ...[
@@ -1369,11 +1506,13 @@ class ReservationDetailScreen extends StatelessWidget {
     }
 
     if (r.canCancel) {
+      // طلب من الخارج تأخّر عن وعد بائعه: الإلغاء هنا استرداد، فيُسمّى كذلك.
+      final refundLate = isBuyer && (r.abroad?.isLate ?? false);
       buttons.add(
         OutlinedButton.icon(
           onPressed: () => _handleCancel(context),
-          icon: const Icon(Icons.close, size: 18),
-          label: const Text('إلغاء الحجز'),
+          icon: Icon(refundLate ? Icons.replay_rounded : Icons.close, size: 18),
+          label: Text(refundLate ? 'ألغِ الطلب واسترد مالك' : 'إلغاء الحجز'),
           style: OutlinedButton.styleFrom(
             foregroundColor: AppColors.error,
             side: const BorderSide(color: AppColors.error),
@@ -1479,39 +1618,41 @@ class _ScreenshotViewer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        body: Stack(
-          children: [
-            Center(
-              child: Hero(
-                tag: heroTag,
-                child: InteractiveViewer(
-                  minScale: 0.8,
-                  maxScale: 5,
-                  child: AppNetworkImage(url, fit: BoxFit.contain),
-                ),
-              ),
-            ),
-            SafeArea(
-              child: Align(
-                alignment: Alignment.topRight,
-                child: Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: IconButton(
-                    icon: const Icon(
-                      Icons.close,
-                      color: Colors.white,
-                      size: 28,
-                    ),
-                    onPressed: () => Navigator.pop(context),
+    return NavStripColor(
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          backgroundColor: Colors.black,
+          body: Stack(
+            children: [
+              Center(
+                child: Hero(
+                  tag: heroTag,
+                  child: InteractiveViewer(
+                    minScale: 0.8,
+                    maxScale: 5,
+                    child: AppNetworkImage(url, fit: BoxFit.contain),
                   ),
                 ),
               ),
-            ),
-          ],
+              SafeArea(
+                child: Align(
+                  alignment: Alignment.topRight,
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: IconButton(
+                      icon: const Icon(
+                        Icons.close,
+                        color: Colors.white,
+                        size: 28,
+                      ),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

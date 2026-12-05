@@ -5,6 +5,7 @@ import '../../../providers/auth_provider.dart';
 import '../../../theme/app_colors.dart';
 import 'widgets/location_card_widget.dart';
 import 'add_edit_location_screen.dart';
+import '../../../utils/bidi.dart';
 
 class MyLocationsScreen extends StatefulWidget {
   const MyLocationsScreen({super.key});
@@ -33,7 +34,7 @@ class _MyLocationsScreenState extends State<MyLocationsScreen> {
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('حذف الموقع'),
-        content: Text('هل تريد حذف "$name"؟'),
+        content: Text('هل تريد حذف "${isolate(name)}"؟'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context, false),

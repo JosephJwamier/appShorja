@@ -6,6 +6,8 @@ import '../providers/auth_provider.dart';
 import '../services/dispute_service.dart';
 import '../theme/app_colors.dart';
 import 'dispute_detail_screen.dart';
+import '../utils/error_text.dart';
+import '../utils/bidi.dart';
 
 const _months = [
   'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
@@ -53,7 +55,7 @@ class _DisputesScreenState extends State<DisputesScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString().replaceFirst('Exception: ', '');
+          _error = errorText(e);
           _loading = false;
         });
       }
@@ -237,12 +239,14 @@ class _DisputesScreenState extends State<DisputesScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(d.title,
+                        textDirection: titleDirectionOf(d.title),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                             fontSize: 14, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 2),
                     Text(d.item.title,
+                        textDirection: titleDirectionOf(d.item.title),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -254,6 +258,7 @@ class _DisputesScreenState extends State<DisputesScreen> {
           ),
           const SizedBox(height: 8),
           Text(d.description,
+              textDirection: textDirectionOf(d.description),
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 13, color: AppColors.onSurface)),

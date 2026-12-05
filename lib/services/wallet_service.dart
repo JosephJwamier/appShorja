@@ -1,6 +1,7 @@
 import 'dart:convert';
 import '../models/wallet.dart';
 import 'api_client.dart';
+import '../utils/error_text.dart';
 
 class WalletService {
   final _client = ApiClient.instance;
@@ -47,7 +48,7 @@ class WalletService {
         message: data['message'] as String? ?? 'تعذّر الإلغاء',
       );
     } catch (e) {
-      return (success: false, message: e.toString());
+      return (success: false, message: errorText(e));
     }
   }
 

@@ -6,6 +6,8 @@ import '../services/item_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/formatters.dart';
 import '../utils/amount_input.dart';
+import '../utils/error_text.dart';
+import '../utils/bidi.dart';
 
 class EditListingPriceScreen extends StatefulWidget {
   final Product product;
@@ -98,7 +100,7 @@ class _EditListingPriceScreenState extends State<EditListingPriceScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = e.toString().replaceFirst('Exception: ', '');
+        _errorMessage = errorText(e);
         _isSubmitting = false;
       });
     }
@@ -261,7 +263,7 @@ class _HeroBanner extends StatelessWidget {
               children: [
                 const TextSpan(text: 'تعديل سعر '),
                 TextSpan(
-                  text: '"$itemTitle"',
+                  text: '"${isolate(itemTitle)}"',
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
               ],

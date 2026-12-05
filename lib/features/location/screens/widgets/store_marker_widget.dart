@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:marketplace_app/widgets/app_network_image.dart';
 import '../../models/nearby_store_model.dart';
 import '../../../../theme/app_colors.dart';
+import '../../../../utils/bidi.dart';
 
 class StoreMarkerWidget extends StatelessWidget {
   final NearbyStore store;
@@ -125,6 +126,7 @@ class StoreMarkerSheet extends StatelessWidget {
                   children: [
                     Text(
                       store.name,
+                      textDirection: titleDirectionOf(store.name),
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 17,

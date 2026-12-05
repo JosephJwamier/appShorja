@@ -9,6 +9,7 @@ import '../../services/reel_service.dart';
 import '../../services/store_service.dart';
 import '../../utils/auth_gate.dart';
 import '../../widgets/report_bottom_sheet.dart';
+import '../../utils/bidi.dart';
 
 /// What the feed and a store's reel viewer share beyond their own like and
 /// save buttons: the double-tap heart, following from the avatar, and the
@@ -56,7 +57,7 @@ mixin ReelInteractions<T extends StatefulWidget> on State<T> {
           content: Text(result.message.isEmpty ? 'تعذّرت المتابعة' : result.message)));
     } else {
       messenger.showSnackBar(SnackBar(
-        content: Text('تتابع الآن ${reel.store.name}'),
+        content: Text('تتابع الآن ${isolate(reel.store.name)}'),
         duration: const Duration(seconds: 2),
       ));
     }

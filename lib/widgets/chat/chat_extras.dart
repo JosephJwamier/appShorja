@@ -4,6 +4,8 @@ import '../../models/chat.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/amount_input.dart';
 import '../../utils/formatters.dart';
+import '../../utils/bidi.dart';
+import '../text_controller_scope.dart';
 
 /// ردود جاهزة: البائع يجيب الأسئلة المتكررة بضغطة، والمشتري يسألها.
 const sellerQuickReplies = [
@@ -96,6 +98,7 @@ class ChatQuote extends StatelessWidget {
             const SizedBox(height: 2),
             Text(
               reply.preview,
+              textDirection: textDirectionOf(reply.preview),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -211,57 +214,58 @@ String lastSeenText(DateTime at) => 'آخر ظهور ${relativeTimeAr(at)}';
 /// نافذة العرض المضاد: البائع يكتب سعره. تُرجع المبلغ أو null.
 Future<double?> showCounterOfferDialog(BuildContext context,
     {required double buyerOffer}) {
-  final controller = TextEditingController();
   return showDialog<double>(
     context: context,
-    builder: (ctx) {
-      String? error;
-      return StatefulBuilder(
-        builder: (ctx, setState) => Directionality(
-          textDirection: TextDirection.rtl,
-          child: AlertDialog(
-            title: const Text('عرض مضاد'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('عرض المشتري ${formatIqd(buyerOffer)}. اكتب السعر الذي تقبله:',
-                    style: const TextStyle(fontSize: 13)),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: controller,
-                  autofocus: true,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: const [AmountInputFormatter()],
-                  decoration: InputDecoration(
-                    suffixText: 'IQD',
-                    errorText: error,
-                    border: const OutlineInputBorder(),
+    builder: (ctx) => TextControllerScope(
+      builder: (ctx, controller) {
+        String? error;
+        return StatefulBuilder(
+          builder: (ctx, setState) => Directionality(
+            textDirection: TextDirection.rtl,
+            child: AlertDialog(
+              title: const Text('عرض مضاد'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('عرض المشتري ${formatIqd(buyerOffer)}. اكتب السعر الذي تقبله:',
+                      style: const TextStyle(fontSize: 13)),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: controller,
+                    autofocus: true,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: const [AmountInputFormatter()],
+                    decoration: InputDecoration(
+                      suffixText: 'IQD',
+                      errorText: error,
+                      border: const OutlineInputBorder(),
+                    ),
                   ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('تراجع'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    final value = parseAmount(controller.text);
+                    if (value == null || value <= buyerOffer) {
+                      setState(() => error =
+                          'أعلى من عرض المشتري (${formatIqd(buyerOffer)})');
+                      return;
+                    }
+                    Navigator.pop(ctx, value);
+                  },
+                  child: const Text('أرسل'),
                 ),
               ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('تراجع'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  final value = parseAmount(controller.text);
-                  if (value == null || value <= buyerOffer) {
-                    setState(() => error =
-                        'أعلى من عرض المشتري (${formatIqd(buyerOffer)})');
-                    return;
-                  }
-                  Navigator.pop(ctx, value);
-                },
-                child: const Text('أرسل'),
-              ),
-            ],
           ),
-        ),
-      );
-    },
+        );
+      },
+    ),
   );
 }

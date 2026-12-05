@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../models/product.dart';
 import '../../theme/app_colors.dart';
+import '../../utils/bidi.dart';
 
 /// Chips for each option axis (colour, size…) so the buyer picks one exact
 /// combination before reserving.
@@ -47,6 +48,7 @@ class VariantSelector extends StatelessWidget {
             children: [
               Text(
                 option.name,
+                textDirection: titleDirectionOf(option.name),
                 style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
               ),
               if (selected[option.name] != null) ...[

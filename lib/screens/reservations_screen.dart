@@ -26,6 +26,10 @@ import 'print_delivery_label_screen.dart';
 import 'product_details_screen.dart';
 import 'reservation_detail_screen.dart';
 import 'wallet_screen.dart';
+import '../utils/error_text.dart';
+import '../utils/bidi.dart';
+import '../utils/order_merge.dart';
+import '../widgets/text_controller_scope.dart';
 
 class ReservationsScreen extends StatefulWidget {
   /// 0 «حجزت عليها»، 1 «منتجاتي المحجوزة» (من لوحة متجري).
@@ -101,7 +105,7 @@ class _ReservationsScreenState extends State<ReservationsScreen>
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+        setState(() => _error = errorText(e));
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -217,7 +221,7 @@ class _ReservationsScreenState extends State<ReservationsScreen>
       if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          content: Text(errorText(e)),
           backgroundColor: AppColors.error,
         ),
       );
@@ -317,7 +321,7 @@ class _ReservationsScreenState extends State<ReservationsScreen>
       if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          content: Text(errorText(e)),
           backgroundColor: AppColors.error,
         ),
       );
@@ -388,7 +392,7 @@ class _ReservationsScreenState extends State<ReservationsScreen>
       if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          content: Text(errorText(e)),
           backgroundColor: AppColors.error,
         ),
       );
@@ -486,7 +490,7 @@ class _ReservationsScreenState extends State<ReservationsScreen>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('لإكمال حجز "${r.item.title}":'),
+            Text('لإكمال حجز "${isolate(r.item.title)}":'),
             const SizedBox(height: 12),
             if (!canDeposit) ...[
               const Text(
@@ -560,7 +564,7 @@ class _ReservationsScreenState extends State<ReservationsScreen>
                           ],
                         ),
                       ),
-                      const Icon(Icons.chevron_left_rounded,
+                      const Icon(Icons.chevron_right_rounded,
                           color: AppColors.primary),
                     ],
                   ),
@@ -617,7 +621,7 @@ class _ReservationsScreenState extends State<ReservationsScreen>
       builder: (_) => AlertDialog(
         title: const Text('تأكيد استلام المنتج'),
         content: Text(
-          'بتأكيدك استلام "${r.item.title}"، سيتم تحرير المبلغ إلى البائع فوراً.',
+          'بتأكيدك استلام "${isolate(r.item.title)}"، سيتم تحرير المبلغ إلى البائع فوراً.',
         ),
         actions: [
           TextButton(
@@ -652,7 +656,7 @@ class _ReservationsScreenState extends State<ReservationsScreen>
       if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          content: Text(errorText(e)),
           backgroundColor: AppColors.error,
         ),
       );
@@ -678,7 +682,7 @@ class _ReservationsScreenState extends State<ReservationsScreen>
       if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          content: Text(errorText(e)),
           backgroundColor: AppColors.error,
         ),
       );
@@ -694,10 +698,10 @@ class _ReservationsScreenState extends State<ReservationsScreen>
         title: const Text('إلغاء الحجز'),
         content: Text(
           r.isFromAuction && auth.user?.id == r.buyer.id && r.depositAmount > 0
-              ? 'هل تريد إلغاء فوزك بمزاد "${r.item.title}"؟\n'
+              ? 'هل تريد إلغاء فوزك بمزاد "${isolate(r.item.title)}"؟\n'
                   'إن لم يوافق البائع على الإلغاء، يذهب عربونك '
                   '(${formatIqd(r.depositAmount)}) للبائع.'
-              : 'هل تريد إلغاء حجز "${r.item.title}"؟',
+              : 'هل تريد إلغاء حجز "${isolate(r.item.title)}"؟',
         ),
         actions: [
           TextButton(
@@ -732,7 +736,7 @@ class _ReservationsScreenState extends State<ReservationsScreen>
       if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          content: Text(errorText(e)),
           backgroundColor: AppColors.error,
         ),
       );
@@ -742,12 +746,20 @@ class _ReservationsScreenState extends State<ReservationsScreen>
   Future<void> _sendToDelivery(Reservation r) async {
     final auth = Provider.of<AuthProvider>(context, listen: false);
     final messenger = ScaffoldMessenger.of(context);
+    // ما سيخرج معه: طلبات المشتري نفسه من متجرك إلى العنوان نفسه. الخادم
+    // يقرّر، وهذا ما سيفعله — نقوله قبل الضغط لا بعده.
+    final along = mergeSiblings(r, _reservedOnMine);
     final confirm = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('إسناد التوصيل لشركة التوصيل'),
         content: Text(
-          'سيتم تسليم "${r.item.title}" لشركة التوصيل لتتولى إيصاله للمشتري.',
+          along.isEmpty
+              ? 'سيتم تسليم "${isolate(r.item.title)}" لشركة التوصيل لتتولى إيصاله للمشتري.'
+              : 'سيخرج "${isolate(r.item.title)}" ومعه ${_othersAr(along.length)}، '
+                    'معاً بأجرة توصيل واحدة ما دام حجمها يتّسع لرحلة واحدة، '
+                    'ويُعاد للمشتري ما دفعه زيادةً.\n\n'
+                    'لترسل منتجاً وحده اضغط «فصل» عليه أولاً.',
         ),
         actions: [
           TextButton(
@@ -756,21 +768,21 @@ class _ReservationsScreenState extends State<ReservationsScreen>
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('إسناد التوصيل'),
+            child: Text(along.isEmpty ? 'إسناد التوصيل' : 'أرسلها معاً'),
           ),
         ],
       ),
     );
     if (confirm != true) return;
     try {
-      await DeliveryService().sendToDelivery(
+      final result = await DeliveryService().sendToDelivery(
         accessToken: auth.accessToken!,
         reservationId: r.id,
       );
       if (!mounted) return;
       messenger.showSnackBar(
-        const SnackBar(
-          content: Text('تم إسناد التوصيل لشركة التوصيل'),
+        SnackBar(
+          content: Text(result.message),
           backgroundColor: AppColors.success,
         ),
       );
@@ -779,58 +791,41 @@ class _ReservationsScreenState extends State<ReservationsScreen>
       if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          content: Text(errorText(e)),
           backgroundColor: AppColors.error,
         ),
       );
     }
   }
 
-  Future<void> _sendToDeliveryBatch(List<Reservation> reservations) async {
-    final auth = Provider.of<AuthProvider>(context, listen: false);
+  /// «منتج آخر» / «منتجان آخران» / «3 منتجات أخرى» / «11 منتجاً آخر» —
+  /// ومن طلبها.
+  static String _othersAr(int n) {
+    if (n == 1) return 'منتج آخر طلبه المشتري نفسه';
+    if (n == 2) return 'منتجان آخران طلبهما المشتري نفسه';
+    if (n <= 10) return '$n منتجات أخرى طلبها المشتري نفسه';
+    return '$n منتجاً آخر طلبه المشتري نفسه';
+  }
+
+  /// البائع يفصل طلباً عن الطلب المدموج ليخرج وحده، أو يعيده إليه. قرار
+  /// يُعاد عنه بضغطة، فلا نافذة تأكيد.
+  Future<void> _shipSeparately(Reservation r, bool separately) async {
     final messenger = ScaffoldMessenger.of(context);
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('دمج التوصيل'),
-        content: Text(
-          'سيتم تسليم ${reservations.length} منتجات لشركة التوصيل معاً كرحلة واحدة (أو أكثر لو تجاوزت الحجم المسموح)، وسيُرد للمشتري فرق رسوم التوصيل الزائدة.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('لا'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('دمج التوصيل'),
-          ),
-        ],
-      ),
-    );
-    if (confirm != true) return;
     try {
-      final result = await DeliveryService().sendToDeliveryBatch(
-        accessToken: auth.accessToken!,
-        reservationIds: reservations.map((r) => r.id).toList(),
+      final message = await DeliveryService().shipSeparately(
+        reservationId: r.id,
+        separately: separately,
       );
       if (!mounted) return;
       messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            result.trips == 1
-                ? 'تم دمج التوصيل برحلة واحدة'
-                : 'تجاوز الحجم المسموح — تم تقسيمها إلى ${result.trips} رحلات توصيل',
-          ),
-          backgroundColor: AppColors.success,
-        ),
+        SnackBar(content: Text(message), backgroundColor: AppColors.success),
       );
       _load();
     } catch (e) {
       if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          content: Text(errorText(e)),
           backgroundColor: AppColors.error,
         ),
       );
@@ -845,7 +840,7 @@ class _ReservationsScreenState extends State<ReservationsScreen>
       builder: (_) => AlertDialog(
         title: const Text('تأكيد استلام المنتج'),
         content: Text(
-          'بتأكيدك استلام "${r.item.title}"، سيبقى المبلغ محجوزاً ويُحرَّر للبائع '
+          'بتأكيدك استلام "${isolate(r.item.title)}"، سيبقى المبلغ محجوزاً ويُحرَّر للبائع '
           'تلقائياً خلال ${formatDaysAr(r.warrantyDays)} — أو يمكنك تحريره الآن '
           'بنفسك إن لم تكن لديك أي مشكلة.',
         ),
@@ -884,7 +879,7 @@ class _ReservationsScreenState extends State<ReservationsScreen>
       if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          content: Text(errorText(e)),
           backgroundColor: AppColors.error,
         ),
       );
@@ -894,58 +889,60 @@ class _ReservationsScreenState extends State<ReservationsScreen>
   Future<void> _refuseDeliveryReceipt(Reservation r) async {
     final auth = Provider.of<AuthProvider>(context, listen: false);
     final messenger = ScaffoldMessenger.of(context);
-    final reasonController = TextEditingController();
     final forfeited = r.depositAmount + (r.isDepositOnly ? 0 : r.deliveryFee);
-    final confirm = await showDialog<bool>(
+    // null = تراجع؛ نصّ (قد يكون فارغاً) = رفض الاستلام بهذا الوصف.
+    final reason = await showDialog<String>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('رفض استلام المنتج'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'إذا كانت لديك مشكلة حقيقية بـ"${r.item.title}" (تالف، مختلف عمّا طلبت...)، اكتبها أدناه — ستتم مراجعتها من فريق الدعم وقد تسترد كامل مبلغك.',
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: reasonController,
-              decoration: const InputDecoration(
-                labelText: 'وصف المشكلة (اختياري)',
-                border: OutlineInputBorder(),
+      builder: (ctx) => TextControllerScope(
+        builder: (ctx, reasonController) => AlertDialog(
+          title: const Text('رفض استلام المنتج'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'إذا كانت لديك مشكلة حقيقية بـ"${isolate(r.item.title)}" (تالف، مختلف عمّا طلبت...)، اكتبها أدناه — ستتم مراجعتها من فريق الدعم وقد تسترد كامل مبلغك.',
               ),
-              maxLines: 2,
+              const SizedBox(height: 10),
+              TextField(
+                controller: reasonController,
+                decoration: const InputDecoration(
+                  labelText: 'وصف المشكلة (اختياري)',
+                  border: OutlineInputBorder(),
+                ),
+                maxLines: 2,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'بدون وصف مشكلة، سيُعتبر رفضاً بلا سبب: يُخصَم العربون ${formatIqd(r.depositAmount)}'
+                '${r.isDepositOnly ? '' : ' وأجور التوصيل ${formatIqd(r.deliveryFee)}'} '
+                '(الإجمالي ${formatIqd(forfeited)})، ويُعاد الباقي بعد استلام الشركة للمنتج منك.',
+                style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('تراجع'),
             ),
-            const SizedBox(height: 10),
-            Text(
-              'بدون وصف مشكلة، سيُعتبر رفضاً بلا سبب: يُخصَم العربون ${formatIqd(r.depositAmount)}'
-              '${r.isDepositOnly ? '' : ' وأجور التوصيل ${formatIqd(r.deliveryFee)}'} '
-              '(الإجمالي ${formatIqd(forfeited)})، ويُعاد الباقي بعد استلام الشركة للمنتج منك.',
-              style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, reasonController.text.trim()),
+              child: const Text(
+                'رفض الاستلام',
+                style: TextStyle(color: AppColors.error),
+              ),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('تراجع'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text(
-              'رفض الاستلام',
-              style: TextStyle(color: AppColors.error),
-            ),
-          ),
-        ],
       ),
     );
-    if (confirm != true) return;
+    if (reason == null) return;
     try {
       final message = await DeliveryService().refuseReceipt(
         accessToken: auth.accessToken!,
         deliveryOrderId: r.deliveryOrder!.id,
-        reason: reasonController.text.trim(),
+        reason: reason,
       );
       if (!mounted) return;
       messenger.showSnackBar(
@@ -956,7 +953,7 @@ class _ReservationsScreenState extends State<ReservationsScreen>
       if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          content: Text(errorText(e)),
           backgroundColor: AppColors.error,
         ),
       );
@@ -1073,6 +1070,7 @@ class _ReservationsScreenState extends State<ReservationsScreen>
                   onConfirmDeliveryReceipt: _confirmDeliveryReceipt,
                   onRefuseDeliveryReceipt: _refuseDeliveryReceipt,
                   onUpdateDeliveryLocation: _updateDeliveryLocation,
+                  onShipSeparately: _shipSeparately,
                   onRefresh: _load,
                 ),
                 _ReservationsList(
@@ -1087,9 +1085,8 @@ class _ReservationsScreenState extends State<ReservationsScreen>
                   onConfirmDeliveryReceipt: _confirmDeliveryReceipt,
                   onRefuseDeliveryReceipt: _refuseDeliveryReceipt,
                   onUpdateDeliveryLocation: _updateDeliveryLocation,
+                  onShipSeparately: _shipSeparately,
                   onRefresh: _load,
-                  allowCombine: true,
-                  onSendToDeliveryBatch: _sendToDeliveryBatch,
                 ),
               ],
             ),
@@ -1110,12 +1107,8 @@ class _ReservationsList extends StatefulWidget {
   final Future<void> Function(Reservation) onConfirmDeliveryReceipt;
   final Future<void> Function(Reservation) onRefuseDeliveryReceipt;
   final Future<void> Function(Reservation) onUpdateDeliveryLocation;
+  final Future<void> Function(Reservation, bool) onShipSeparately;
   final Future<void> Function() onRefresh;
-  // Only meaningful for the seller's "منتجاتي المحجوزة" tab — lets several
-  // eligible reservations be selected and sent to delivery together as one
-  // trip (or a few, if they exceed the size cap) instead of one at a time.
-  final bool allowCombine;
-  final Future<void> Function(List<Reservation>)? onSendToDeliveryBatch;
 
   const _ReservationsList({
     required this.reservations,
@@ -1129,9 +1122,8 @@ class _ReservationsList extends StatefulWidget {
     required this.onConfirmDeliveryReceipt,
     required this.onRefuseDeliveryReceipt,
     required this.onUpdateDeliveryLocation,
+    required this.onShipSeparately,
     required this.onRefresh,
-    this.allowCombine = false,
-    this.onSendToDeliveryBatch,
   });
 
   @override
@@ -1140,8 +1132,6 @@ class _ReservationsList extends StatefulWidget {
 
 class _ReservationsListState extends State<_ReservationsList> {
   String _filter = 'all';
-  bool _combineMode = false;
-  final Set<int> _selectedIds = {};
 
   static const _filters = [
     ('all', 'الكل'),
@@ -1159,48 +1149,30 @@ class _ReservationsListState extends State<_ReservationsList> {
     return widget.reservations.where((r) => r.status == _filter).toList();
   }
 
-  List<Reservation> get _selectedReservations =>
-      widget.reservations.where((r) => _selectedIds.contains(r.id)).toList();
-
-  /// The first-selected reservation pins the buyer/address the rest must
-  /// match — combining only makes sense for one physical trip.
-  Reservation? get _anchor =>
-      _selectedIds.isEmpty ? null : _selectedReservations.first;
-
-  bool _canSelectForCombine(Reservation r) {
-    if (!r.canSendToDelivery) return false;
-    final anchor = _anchor;
-    if (anchor == null) return true;
-    return r.buyer.id == anchor.buyer.id &&
-        r.deliveryLocation?.id == anchor.deliveryLocation?.id;
-  }
-
-  void _toggleCombineMode() {
-    setState(() {
-      _combineMode = !_combineMode;
-      _selectedIds.clear();
-    });
-  }
-
-  void _toggleSelected(Reservation r) {
-    if (!_canSelectForCombine(r) && !_selectedIds.contains(r.id)) return;
-    setState(() {
-      if (!_selectedIds.remove(r.id)) _selectedIds.add(r.id);
-    });
-  }
-
-  Future<void> _confirmCombine() async {
-    final reservations = _selectedReservations;
-    if (reservations.length < 2 || widget.onSendToDeliveryBatch == null) {
-      return;
-    }
-    await widget.onSendToDeliveryBatch!(reservations);
-    if (mounted) setState(() => _combineMode = false);
-  }
+  Widget _card(Reservation r, {bool inMergedGroup = false}) => _ReservationCard(
+        r: r,
+        currentUserId: widget.currentUserId,
+        onComplete: widget.onComplete,
+        onCancel: widget.onCancel,
+        onApprove: widget.onApprove,
+        onRequestPaymentRelease: widget.onRequestPaymentRelease,
+        onSendToDelivery: widget.onSendToDelivery,
+        onConfirmDeliveryReceipt: widget.onConfirmDeliveryReceipt,
+        onRefuseDeliveryReceipt: widget.onRefuseDeliveryReceipt,
+        onUpdateDeliveryLocation: widget.onUpdateDeliveryLocation,
+        onShipSeparately: widget.onShipSeparately,
+        onRefresh: widget.onRefresh,
+        inMergedGroup: inMergedGroup,
+        // From the whole list, not the filtered one: its partner may sit
+        // under another filter chip.
+        canRejoin: canRejoin(r, widget.reservations),
+      );
 
   @override
   Widget build(BuildContext context) {
     final list = _filtered;
+    // الطلبات التي تخرج معاً بطاقة واحدة — يقرّر الخادم من يركب مع من.
+    final groups = mergeForDelivery(list);
 
     return Column(
       children: [
@@ -1253,17 +1225,6 @@ class _ReservationsListState extends State<_ReservationsList> {
                   ),
                 ),
               ),
-              if (widget.allowCombine)
-                IconButton(
-                  tooltip: _combineMode ? 'إلغاء الدمج' : 'دمج التوصيل',
-                  icon: Icon(
-                    _combineMode ? Icons.close_rounded : Icons.merge_type_rounded,
-                    color: _combineMode
-                        ? AppColors.error
-                        : AppColors.primary,
-                  ),
-                  onPressed: _toggleCombineMode,
-                ),
             ],
           ),
         ),
@@ -1300,59 +1261,139 @@ class _ReservationsListState extends State<_ReservationsList> {
                   child: ListView.separated(
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.all(16),
-                    itemCount: list.length,
+                    itemCount: groups.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 12),
-                    itemBuilder: (_, i) => _ReservationCard(
-                      r: list[i],
-                      currentUserId: widget.currentUserId,
-                      onComplete: widget.onComplete,
-                      onCancel: widget.onCancel,
-                      onApprove: widget.onApprove,
-                      onRequestPaymentRelease: widget.onRequestPaymentRelease,
-                      onSendToDelivery: widget.onSendToDelivery,
-                      onConfirmDeliveryReceipt: widget.onConfirmDeliveryReceipt,
-                      onRefuseDeliveryReceipt: widget.onRefuseDeliveryReceipt,
-                      onUpdateDeliveryLocation: widget.onUpdateDeliveryLocation,
-                      onRefresh: widget.onRefresh,
-                      combineMode: _combineMode,
-                      isSelectedForCombine: _selectedIds.contains(list[i].id),
-                      canSelectForCombine: _canSelectForCombine(list[i]),
-                      onToggleSelectForCombine: _toggleSelected,
-                    ),
+                    itemBuilder: (_, i) {
+                      final group = groups[i];
+                      if (group.length > 1) {
+                        return _MergedOrderGroup(
+                          reservations: group,
+                          currentUserId: widget.currentUserId,
+                          onSendToDelivery: widget.onSendToDelivery,
+                          cardFor: (r) => _card(r, inMergedGroup: true),
+                        );
+                      }
+                      return _card(group.single);
+                    },
                   ),
                 ),
         ),
-        if (_combineMode && _selectedIds.length >= 2)
-          Container(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceContainerLowest,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.08),
-                  blurRadius: 8,
-                  offset: const Offset(0, -2),
+      ],
+    );
+  }
+}
+
+// ── طلب مدموج: ما طلبه المشتري نفسه من المتجر نفسه يخرج معاً ───────────────
+class _MergedOrderGroup extends StatelessWidget {
+  final List<Reservation> reservations;
+  final int currentUserId;
+  final Future<void> Function(Reservation) onSendToDelivery;
+  final Widget Function(Reservation) cardFor;
+
+  const _MergedOrderGroup({
+    required this.reservations,
+    required this.currentUserId,
+    required this.onSendToDelivery,
+    required this.cardFor,
+  });
+
+  /// «منتجان» / «3 منتجات» / «11 منتجاً».
+  static String _productsAr(int n) {
+    if (n == 2) return 'منتجان';
+    if (n <= 10) return '$n منتجات';
+    return '$n منتجاً';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final first = reservations.first;
+    final isBuyer = first.buyer.id == currentUserId;
+    // الخادم يرسلها كلها من أيٍّ منها؛ نضغط على أول ما يملك البائع إرساله.
+    final sendable = reservations.where((r) => r.canSendToDelivery).toList();
+    final total = reservations.fold<double>(0, (sum, r) => sum + r.totalPrice);
+    final who = isBuyer
+        ? 'من ${isolate(first.item.owner.sellerName)}'
+        : isolate(first.buyer.displayName);
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.primary.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 2, 6, 10),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.inventory_2_outlined,
+                  size: 20,
+                  color: AppColors.primary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'طلب مدموج · ${_productsAr(reservations.length)}',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '$who · تخرج معاً بأجرة توصيل واحدة',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  formatIqd(total),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primary,
+                  ),
                 ),
               ],
             ),
-            child: SafeArea(
-              top: false,
-              child: SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: FilledButton.icon(
-                  onPressed: _confirmCombine,
-                  icon: const Icon(Icons.local_shipping_outlined, size: 18),
-                  label: Text('دمج التوصيل (${_selectedIds.length})'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                  ),
+          ),
+          for (var i = 0; i < reservations.length; i++) ...[
+            if (i > 0) const SizedBox(height: 8),
+            cardFor(reservations[i]),
+          ],
+          if (sendable.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            FilledButton.icon(
+              onPressed: () => onSendToDelivery(sendable.first),
+              icon: const Icon(Icons.local_shipping_outlined, size: 18),
+              label: const Text('إسناد التوصيل — الكل معاً'),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+                minimumSize: const Size.fromHeight(46),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
             ),
-          ),
-      ],
+          ],
+        ],
+      ),
     );
   }
 }
@@ -1369,11 +1410,14 @@ class _ReservationCard extends StatelessWidget {
   final Future<void> Function(Reservation) onConfirmDeliveryReceipt;
   final Future<void> Function(Reservation) onRefuseDeliveryReceipt;
   final Future<void> Function(Reservation) onUpdateDeliveryLocation;
+  final Future<void> Function(Reservation, bool) onShipSeparately;
   final Future<void> Function() onRefresh;
-  final bool combineMode;
-  final bool isSelectedForCombine;
-  final bool canSelectForCombine;
-  final ValueChanged<Reservation>? onToggleSelectForCombine;
+
+  /// داخل بطاقة طلب مدموج: زر الإرسال للمجموعة كلها في رأسها، وهنا «فصل».
+  final bool inMergedGroup;
+
+  /// فصله البائع وله رفاق ينتظرون الرحلة نفسها: «إعادة الدمج».
+  final bool canRejoin;
   const _ReservationCard({
     required this.r,
     required this.currentUserId,
@@ -1385,11 +1429,10 @@ class _ReservationCard extends StatelessWidget {
     required this.onConfirmDeliveryReceipt,
     required this.onRefuseDeliveryReceipt,
     required this.onUpdateDeliveryLocation,
+    required this.onShipSeparately,
     required this.onRefresh,
-    this.combineMode = false,
-    this.isSelectedForCombine = false,
-    this.canSelectForCombine = false,
-    this.onToggleSelectForCombine,
+    this.inMergedGroup = false,
+    this.canRejoin = false,
   });
 
   Future<void> _reportProblem(BuildContext context) async {
@@ -1571,34 +1614,17 @@ class _ReservationCard extends StatelessWidget {
     final awaitingCashOnDelivery = r.status == 'completed' &&
         r.isDepositOnly &&
         r.remainingCashOnDelivery > 0;
-    // In combine mode, a reservation that can't join the current selection
-    // (wrong buyer/address, or not eligible for delivery yet) is dimmed and
-    // untappable rather than hidden — the seller can still see it's there.
-    final combineDisabled =
-        combineMode && !canSelectForCombine && !isSelectedForCombine;
-
-    return Opacity(
-      opacity: combineDisabled ? 0.4 : 1,
-      child: Material(
+    return Material(
       color: Colors.transparent,
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        onTap: combineMode
-            ? (combineDisabled ? null : () => onToggleSelectForCombine?.call(r))
-            : () => _openDetail(context),
+        onTap: () => _openDetail(context),
         child: Container(
           decoration: BoxDecoration(
-            color: isSelectedForCombine
-                ? AppColors.primary.withValues(alpha: 0.06)
-                : AppColors.surfaceContainerLowest,
+            color: AppColors.surfaceContainerLowest,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: isSelectedForCombine
-                  ? AppColors.primary
-                  : AppColors.surfaceContainer,
-              width: isSelectedForCombine ? 2 : 1,
-            ),
+            border: Border.all(color: AppColors.surfaceContainer),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.04),
@@ -1612,16 +1638,6 @@ class _ReservationCard extends StatelessWidget {
               // الهيدر: صورة + معلومات أساسية
               Row(
                 children: [
-                  if (combineMode)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: Checkbox(
-                        value: isSelectedForCombine,
-                        onChanged: combineDisabled
-                            ? null
-                            : (_) => onToggleSelectForCombine?.call(r),
-                      ),
-                    ),
                   // الصورة
                   ClipRRect(
                     borderRadius: const BorderRadius.only(
@@ -1676,6 +1692,7 @@ class _ReservationCard extends StatelessWidget {
                           const SizedBox(height: 6),
                           Text(
                             r.item.title,
+                            textDirection: titleDirectionOf(r.item.title),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -1685,7 +1702,7 @@ class _ReservationCard extends StatelessWidget {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'البائع: ${r.item.owner.username}',
+                            'البائع: ${isolate(r.item.owner.username)}',
                             style: const TextStyle(
                               fontSize: 12,
                               color: AppColors.onSurfaceVariant,
@@ -2003,9 +2020,42 @@ class _ReservationCard extends StatelessWidget {
                           ),
                         ),
                       ],
+                      // Seller: split this one off the buyer's merged order,
+                      // so it leaves on its own trip.
+                      if (r.canSendToDelivery && inMergedGroup) ...[
+                        const SizedBox(height: 4),
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: TextButton.icon(
+                            onPressed: () => onShipSeparately(r, true),
+                            icon: const Icon(Icons.call_split_rounded, size: 16),
+                            label: const Text('فصل — يُرسل وحده'),
+                            style: TextButton.styleFrom(
+                              foregroundColor: AppColors.onSurfaceVariant,
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          ),
+                        ),
+                      ],
+                      // Seller: put a split-off order back with the others.
+                      if (r.canSendToDelivery && canRejoin) ...[
+                        const SizedBox(height: 4),
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: TextButton.icon(
+                            onPressed: () => onShipSeparately(r, false),
+                            icon: const Icon(Icons.merge_type_rounded, size: 16),
+                            label: const Text('إعادة الدمج مع طلبات المشتري'),
+                            style: TextButton.styleFrom(
+                              foregroundColor: AppColors.primary,
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          ),
+                        ),
+                      ],
                       // Seller: hand a paid order off to the delivery company
                       // instead of (or before) cancelling it.
-                      if (r.canSendToDelivery) ...[
+                      if (r.canSendToDelivery && !inMergedGroup) ...[
                         const SizedBox(height: 8),
                         SizedBox(
                           width: double.infinity,
@@ -2135,7 +2185,6 @@ class _ReservationCard extends StatelessWidget {
             ],
           ),
         ),
-      ),
       ),
     );
   }

@@ -468,7 +468,8 @@ class ReelService {
     if (errors is Map && errors.isNotEmpty) {
       return errors.entries.map((e) {
         final value = e.value is List ? (e.value as List).join('، ') : e.value.toString();
-        return '${e.key}: $value';
+        // The value alone: the key is an English field name.
+        return value;
       }).join(' — ');
     }
     if (errors is String && errors.isNotEmpty) return errors;

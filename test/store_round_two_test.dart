@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marketplace_app/models/product.dart';
 import 'package:marketplace_app/models/store.dart';
-import 'package:marketplace_app/screens/my_store_screen.dart';
 import 'package:marketplace_app/services/item_service.dart';
 import 'package:marketplace_app/utils/formatters.dart';
 import 'package:marketplace_app/widgets/store/owner_item_sheet.dart';

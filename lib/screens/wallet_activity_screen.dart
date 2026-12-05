@@ -7,6 +7,7 @@ import '../providers/wallet_provider.dart';
 import '../theme/app_colors.dart';
 import '../utils/formatters.dart';
 import '../widgets/wallet/sync_refresh_button.dart';
+import '../utils/bidi.dart';
 
 /// «حركة الأموال»: every movement of the user's money with where it came
 /// from and where it went, and what is parked in between (held for a
@@ -386,6 +387,7 @@ class MoneyFlowTile extends StatelessWidget {
                 if (entry.note.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Text(entry.note,
+                      textDirection: textDirectionOf(entry.note),
                       style: const TextStyle(fontSize: 11.5, color: AppColors.onSurfaceVariant)),
                 ],
               ],

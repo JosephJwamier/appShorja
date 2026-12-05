@@ -127,6 +127,7 @@ class LedgerService {
     int? contactId,
     bool? fromApp,
     bool includeVoid = false,
+    bool voidOnly = false,
     DateTime? start,
     DateTime? end,
   }) async {
@@ -135,7 +136,8 @@ class LedgerService {
       if (kinds != null && kinds.isNotEmpty) 'kind=${kinds.map((k) => k.value).join(',')}',
       if (contactId != null) 'contact=$contactId',
       if (fromApp != null) 'source=${fromApp ? 'app' : 'manual'}',
-      if (includeVoid) 'include_void=1',
+      if (includeVoid || voidOnly) 'include_void=1',
+      if (voidOnly) 'void_only=1',
       if (start != null) 'start=${_date(start)}',
       if (end != null) 'end=${_date(end)}',
     ];

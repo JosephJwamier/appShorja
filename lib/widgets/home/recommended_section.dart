@@ -59,7 +59,7 @@ class RecommendedSection extends StatelessWidget {
                               fontSize: 12,
                             ),
                           ),
-                          Icon(Icons.chevron_left,
+                          Icon(Icons.chevron_right,
                               size: 16, color: AppColors.primary),
                         ],
                       ),

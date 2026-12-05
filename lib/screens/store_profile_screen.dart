@@ -15,6 +15,7 @@ import '../services/item_service.dart';
 import '../services/notification_service.dart';
 import '../services/store_service.dart';
 import '../theme/app_colors.dart';
+import '../utils/bidi.dart';
 import '../utils/formatters.dart';
 import '../utils/auth_gate.dart';
 import '../utils/share_helper.dart';
@@ -28,6 +29,8 @@ import 'account_settings_screen.dart';
 import 'store_chat_screen.dart';
 import 'store_reviews_screen.dart';
 import '../widgets/store/store_badges.dart';
+import '../utils/error_text.dart';
+import '../widgets/product/abroad_badge.dart';
 
 // ملاحظة: أُعيد بناء هذه الشاشة لتطابق تصميم e-Shorja (رأس بصورة غلاف + بطاقة
 // إحصاءات + كوبونات + شبكة منتجات). لم يُضَف تبويب «توفير الصيف» ولا قسم
@@ -168,7 +171,7 @@ class _StoreProfileScreenState extends State<StoreProfileScreen>
     } catch (e) {
       if (mounted) {
         setState(() {
-          _itemsError = e.toString().replaceFirst('Exception: ', '');
+          _itemsError = errorText(e);
           _loadingItems = false;
         });
       }
@@ -353,8 +356,11 @@ class _CoverHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final logo = store.fullLogoUrl;
     final cover = store.fullCoverUrl;
+    // الغلاف يمتدّ تحت شريط الحالة ويطول بقدره، والشريط العلوي ينزل تحته:
+    // كان على بعد 8 من حافة الشاشة فيقع تحت الساعة وأيقونات الهاتف.
+    final topInset = MediaQuery.paddingOf(context).top;
     return SizedBox(
-      height: 262,
+      height: 262 + topInset,
       width: double.infinity,
       child: Stack(
         fit: StackFit.expand,
@@ -362,7 +368,7 @@ class _CoverHeader extends StatelessWidget {
           // خلفية الغلاف: صورة الغلاف إن وُجدت، وإلّا تدرّج أنيق
           if (cover != null)
             AppNetworkImage(cover, fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => _gradientBg())
+                errorBuilder: (_, _, _) => _gradientBg())
           else
             _gradientBg(),
           // تدرّج داكن للأسفل
@@ -376,37 +382,42 @@ class _CoverHeader extends StatelessWidget {
               ),
             ),
           ),
-          // شريط التحكم العلوي: رجوع + بحث + مشاركة (ملاصق لأعلى الشاشة)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-            child: Row(
-              children: [
-                _glassCircle(
-                    Icons.arrow_back_ios, () => Navigator.maybePop(context)),
-                const SizedBox(width: 10),
-                Expanded(child: _searchField()),
-                const SizedBox(width: 10),
-                _glassCircle(
-                  Icons.share_outlined,
-                  () => shareLink(
-                    context,
-                    text: DeepLinkConfig.storeLink(store.id),
-                    subject: store.name,
-                  ),
-                ),
-                if (showActions) ...[
+          // شريط التحكم العلوي: رجوع + بحث + مشاركة، تحت شريط الحالة مباشرة.
+          // Align لازم: StackFit.expand يمدّ الابن بطول الغلاف كله، فيضع
+          // الـ Row أزراره في منتصفه لا في أعلاه.
+          Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(12, topInset + 8, 12, 8),
+              child: Row(
+                children: [
+                  _glassCircle(
+                      Icons.arrow_back_ios, () => Navigator.maybePop(context)),
+                  const SizedBox(width: 10),
+                  Expanded(child: _searchField()),
                   const SizedBox(width: 10),
                   _glassCircle(
-                    Icons.flag_outlined,
-                    () => showReportSheet(
+                    Icons.share_outlined,
+                    () => shareLink(
                       context,
-                      targetType: 'store',
-                      targetId: store.id,
-                      targetLabel: store.name,
+                      text: DeepLinkConfig.storeLink(store.id),
+                      subject: store.name,
                     ),
                   ),
+                  if (showActions) ...[
+                    const SizedBox(width: 10),
+                    _glassCircle(
+                      Icons.flag_outlined,
+                      () => showReportSheet(
+                        context,
+                        targetType: 'store',
+                        targetId: store.id,
+                        targetLabel: store.name,
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
           // معلومات المتجر أسفل الغلاف
@@ -513,6 +524,7 @@ class _CoverHeader extends StatelessWidget {
       children: [
         Text(
           store.name,
+          textDirection: titleDirectionOf(store.name),
           style: const TextStyle(
               color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18),
           maxLines: 1,
@@ -664,7 +676,7 @@ class _StatsCard extends StatelessWidget {
                   highlight: true,
                 ),
               ),
-              const Icon(Icons.chevron_left,
+              const Icon(Icons.chevron_right,
                   color: AppColors.onSurfaceVariant),
             ],
           ),
@@ -695,7 +707,7 @@ class _StatsCard extends StatelessWidget {
                     fontSize: 18, fontWeight: FontWeight.bold, color: color)),
             if (top) ...[
               const SizedBox(width: 3),
-              Text('Top',
+              Text('الأعلى',
                   style: TextStyle(
                       fontSize: 9,
                       fontWeight: FontWeight.bold,
@@ -905,7 +917,7 @@ class _CouponsRowState extends State<_CouponsRow> {
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 16),
             itemCount: _coupons.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            separatorBuilder: (_, _) => const SizedBox(width: 12),
             itemBuilder: (context, i) => _couponCard(_coupons[i]),
           ),
         ),
@@ -1125,9 +1137,19 @@ class _DesignProductCard extends StatelessWidget {
                 children: [
                   if (img != null)
                     AppNetworkImage(img, fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => _imgFallback())
+                        errorBuilder: (_, _, _) => _imgFallback())
                   else
                     _imgFallback(),
+                  if (product.abroad != null)
+                    Positioned(
+                      bottom: 6,
+                      right: 6,
+                      left: 6,
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: AbroadBadge(terms: product.abroad!),
+                      ),
+                    ),
                   Positioned(
                     top: 8,
                     right: 8,
@@ -1157,6 +1179,7 @@ class _DesignProductCard extends StatelessWidget {
                     height: 38,
                     child: Text(
                       product.title,
+                      textDirection: titleDirectionOf(product.title),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -1372,7 +1395,7 @@ class _StoreAuctionsTabState extends State<_StoreAuctionsTab>
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString().replaceFirst('Exception: ', '');
+          _error = errorText(e);
           _loading = false;
         });
       }
@@ -1409,7 +1432,7 @@ class _StoreAuctionsTabState extends State<_StoreAuctionsTab>
     return ListView.separated(
       padding: const EdgeInsets.all(16),
       itemCount: _auctions.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 12),
+      separatorBuilder: (_, _) => const SizedBox(height: 12),
       itemBuilder: (context, i) => _AuctionRow(auction: _auctions[i]),
     );
   }
@@ -1442,7 +1465,7 @@ class _AuctionRow extends StatelessWidget {
               height: 96,
               child: img != null
                   ? AppNetworkImage(img, fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => _ph())
+                      errorBuilder: (_, _, _) => _ph())
                   : _ph(),
             ),
             Expanded(
@@ -1453,6 +1476,7 @@ class _AuctionRow extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(auction.item.title,
+                        textDirection: titleDirectionOf(auction.item.title),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -1537,6 +1561,7 @@ class _StoreAboutTab extends StatelessWidget {
                   color: AppColors.onSurface)),
           const SizedBox(height: 8),
           Text(store.description,
+              textDirection: textDirectionOf(store.description),
               style: const TextStyle(
                   fontSize: 14, height: 1.6, color: AppColors.onSurfaceVariant)),
           const SizedBox(height: 20),
@@ -1554,9 +1579,10 @@ class _StoreAboutTab extends StatelessWidget {
           _infoRow(Icons.location_on_outlined, 'الموقع', store.defaultLocation!),
         if (store.phoneNumber.isNotEmpty)
           _infoRow(Icons.phone_outlined, 'رقم الهاتف', store.phoneNumber,
-              onTap: () => _launchPhone(store.phoneNumber)),
+              ltrValue: true, onTap: () => _launchPhone(store.phoneNumber)),
         if (store.whatsappNumber.isNotEmpty)
           _infoRow(Icons.chat_outlined, 'واتساب', store.whatsappNumber,
+              ltrValue: true,
               onTap: () => _launchWhatsapp(store.whatsappNumber)),
         _infoRow(
             store.isActive ? Icons.storefront : Icons.pause_circle_outline,
@@ -1576,8 +1602,10 @@ class _StoreAboutTab extends StatelessWidget {
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
+  // القيمة في الطرف الأيسر دائماً. [ltrValue] للهاتف والواتساب وحدهما: كان
+  // كل سطر يُبنى من اليسار، فتخربط التاريخ («15 مارس 2025») والموقع العربي.
   Widget _infoRow(IconData icon, String label, String value,
-      {VoidCallback? onTap}) {
+      {VoidCallback? onTap, bool ltrValue = false}) {
     final row = Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
@@ -1591,7 +1619,8 @@ class _StoreAboutTab extends StatelessWidget {
           Flexible(
             child: Text(value,
                 textAlign: TextAlign.left,
-                textDirection: TextDirection.ltr,
+                textDirection:
+                    ltrValue ? TextDirection.ltr : textDirectionOf(value),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

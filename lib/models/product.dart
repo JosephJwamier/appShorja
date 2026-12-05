@@ -42,6 +42,13 @@ class Product {
   /// مدينة المنتج كما يراها الزبون، لتقدير التوصيل من البطاقة.
   final String? city;
 
+  /// «يُشحن من الخارج» — طلب مسبق. null لمنتج موجود في العراق.
+  final AbroadTerms? abroad;
+
+  /// نقطة استلام البضاعة في العراق. تصل لصاحب المنتج وحده (لتعديلها).
+  final int? abroadReceivingLocationId;
+  final String? abroadReceivingLocationName;
+
   Product({
     required this.id,
     required this.title,
@@ -71,9 +78,14 @@ class Product {
     this.isFavorited = false,
     this.options = const [],
     this.variants = const [],
+    this.abroad,
+    this.abroadReceivingLocationId,
+    this.abroadReceivingLocationName,
   });
 
   bool get hasOptions => options.isNotEmpty;
+
+  bool get shipsFromAbroad => abroad != null;
 
   /// 'أحمر / L' in the seller's option order. The server may hand the
   /// attributes back in a different key order (MySQL normalises JSON keys),
@@ -165,6 +177,7 @@ class Product {
             : null;
     final representativeInfo =
         json['representative_info'] as Map<String, dynamic>?;
+    final receiving = json['abroad_receiving_location'];
     return Product(
       id: json['id'] as int,
       title: json['title'] as String? ?? '',
@@ -206,8 +219,48 @@ class Product {
           .whereType<Map<String, dynamic>>()
           .map(ProductVariant.fromJson)
           .toList(),
+      abroad: json['abroad'] is Map<String, dynamic>
+          ? AbroadTerms.fromJson(json['abroad'] as Map<String, dynamic>)
+          : null,
+      abroadReceivingLocationId:
+          receiving is Map ? receiving['id'] as int? : null,
+      abroadReceivingLocationName: receiving is Map
+          ? [receiving['name'], receiving['city']]
+              .where((s) => s != null && s.toString().trim().isNotEmpty)
+              .join(' — ')
+          : null,
     );
   }
+}
+
+/// شروط «يُشحن من الخارج» كما يراها المشتري: من أين، وكم يوماً.
+class AbroadTerms {
+  final String country;
+  final int minDays;
+  final int maxDays;
+
+  const AbroadTerms({
+    required this.country,
+    required this.minDays,
+    required this.maxDays,
+  });
+
+  factory AbroadTerms.fromJson(Map<String, dynamic> json) => AbroadTerms(
+        country: json['country']?.toString() ?? '',
+        minDays: (json['min_days'] as num?)?.toInt() ?? 0,
+        maxDays: (json['max_days'] as num?)?.toInt() ?? 0,
+      );
+
+  /// «من الصين»
+  String get fromCountry => country.isEmpty ? 'من الخارج' : 'من $country';
+
+  /// «20–45 يوماً»
+  String get daysRange =>
+      minDays == maxDays ? '$maxDays يوماً' : '$minDays–$maxDays يوماً';
+
+  /// متى يصل لو دُفع ثمنه [from] — ما تعرضه صفحة المنتج قبل الحجز.
+  DateTime earliestFrom(DateTime from) => from.add(Duration(days: minDays));
+  DateTime latestFrom(DateTime from) => from.add(Duration(days: maxDays));
 }
 
 /// One axis of choice: `{"name": "اللون", "values": ["أحمر", "أزرق"]}`.

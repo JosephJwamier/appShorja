@@ -15,6 +15,7 @@ import '../widgets/home/categories_bottom_sheet.dart';
 import 'auction_details_screen.dart';
 import 'category_browse_screen.dart';
 import 'filter_screen.dart';
+import '../utils/bidi.dart';
 
 enum _AuctionFilter { all, active, endingSoon }
 
@@ -850,6 +851,7 @@ class AuctionCard extends StatelessWidget {
                     Expanded(
                       child: Text(
                         item.title,
+                        textDirection: titleDirectionOf(item.title),
                         textAlign: TextAlign.right,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -903,7 +905,7 @@ class AuctionCard extends StatelessWidget {
                   const SizedBox(height: 10),
                   Text(
                     item.description,
-                    textAlign: TextAlign.right,
+                    textDirection: textDirectionOf(item.description),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(

@@ -143,9 +143,10 @@ class _LiveSessionsScreenState extends State<LiveSessionsScreen>
               const SizedBox(height: MediaTabSwitcher.height),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              // من اليمين بلا reverse: التطبيق عربي، فـ«الأكثر مشاهدة» أول
+              // ما يُقرأ في اليمين. reverse كان يقلبها في شاشة من اليسار.
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
-                reverse: true,
                 child: Row(
                   children: _sortOptions.map((opt) {
                     final selected =
@@ -207,25 +208,50 @@ class _LiveSessionsScreenState extends State<LiveSessionsScreen>
 
                   return RefreshIndicator(
                     onRefresh: () async => _load(),
-                    child: GridView.builder(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.all(12),
-                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2,
-                        crossAxisSpacing: 12,
-                        mainAxisSpacing: 12,
-                        childAspectRatio: 0.62,
-                      ),
-                      itemCount: provider.sessions.length,
-                      itemBuilder: (context, index) {
-                        final session = provider.sessions[index];
-                        return LiveSessionCard(
-                          session: session,
-                          // كان `token == null ? () {}` — بطاقة تبدو قابلة
-                          // للضغط ولا تفعل شيئاً. البوابة تطلب الحساب وتشرح.
-                          onTap: () => openLiveViewer(context, session.id),
-                        );
+                    // الصفحات التالية تُطلب عند الاقتراب من آخر الشبكة.
+                    child: NotificationListener<ScrollNotification>(
+                      onNotification: (n) {
+                        if (n.metrics.axis == Axis.vertical &&
+                            n.metrics.extentAfter < 600) {
+                          provider.loadMore(accessToken: auth.browseToken);
+                        }
+                        return false;
                       },
+                      child: CustomScrollView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        slivers: [
+                          SliverPadding(
+                            padding: const EdgeInsets.all(12),
+                            sliver: SliverGrid(
+                              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 2,
+                                crossAxisSpacing: 12,
+                                mainAxisSpacing: 12,
+                                childAspectRatio: 0.62,
+                              ),
+                              delegate: SliverChildBuilderDelegate(
+                                (context, index) {
+                                  final session = provider.sessions[index];
+                                  return LiveSessionCard(
+                                    session: session,
+                                    // كان `token == null ? () {}` — بطاقة تبدو قابلة
+                                    // للضغط ولا تفعل شيئاً. البوابة تطلب الحساب وتشرح.
+                                    onTap: () => openLiveViewer(context, session.id),
+                                  );
+                                },
+                                childCount: provider.sessions.length,
+                              ),
+                            ),
+                          ),
+                          if (provider.hasMore)
+                            const SliverToBoxAdapter(
+                              child: Padding(
+                                padding: EdgeInsets.only(bottom: 32),
+                                child: Center(child: CircularProgressIndicator()),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   );
                 },

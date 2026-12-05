@@ -20,6 +20,8 @@ void main() {
       });
 
       var access = 'old';
+      // Created inside the zone, so it gets the real HttpClient.
+      ApiClient.instance.httpClient = http.Client();
       ApiClient.instance.configure(
         getAccessToken: () => access,
         getRefreshToken: () => null,

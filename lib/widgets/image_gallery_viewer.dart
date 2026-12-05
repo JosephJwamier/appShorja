@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
 import 'app_network_image.dart';
+import 'system_nav_inset.dart';
 
 /// عارض صور بملء الشاشة: تمرير بين الصور، وتكبير بالقرص.
 ///
@@ -43,7 +44,7 @@ class ImageGalleryViewer extends StatefulWidget {
   State<ImageGalleryViewer> createState() => _ImageGalleryViewerState();
 }
 
-class _ImageGalleryViewerState extends State<ImageGalleryViewer> {
+class _ImageGalleryViewerState extends State<ImageGalleryViewer> with NavStrip {
   late final PageController _controller;
   late int _current;
 
@@ -126,6 +127,11 @@ class _ImageGalleryViewerState extends State<ImageGalleryViewer> {
 
             // أسهم للتنقّل: التمرير يعمل، لكن الأسهم تُعلن أن هناك
             // المزيد — ومن لا يجرّب التمرير يظنّ الصورة وحيدة.
+            //
+            // كل سهم يشير إلى الحافة التي يقف عليها: السابق في اليمين «>»،
+            // والتالي في اليسار «<». الأيقونتان تنعكسان في العربية، لذا
+            // chevron_left للسابق و chevron_right للتالي — كانتا معكوستين
+            // فيشير كل سهم إلى وسط الصورة.
             if (_current > 0)
               PositionedDirectional(
                 start: 8,
@@ -133,7 +139,7 @@ class _ImageGalleryViewerState extends State<ImageGalleryViewer> {
                 bottom: 0,
                 child: Center(
                   child: _RoundIconButton(
-                    icon: Icons.chevron_right,
+                    icon: Icons.chevron_left,
                     onTap: () => _controller.previousPage(
                       duration: const Duration(milliseconds: 250),
                       curve: Curves.easeOut,
@@ -148,7 +154,7 @@ class _ImageGalleryViewerState extends State<ImageGalleryViewer> {
                 bottom: 0,
                 child: Center(
                   child: _RoundIconButton(
-                    icon: Icons.chevron_left,
+                    icon: Icons.chevron_right,
                     onTap: () => _controller.nextPage(
                       duration: const Duration(milliseconds: 250),
                       curve: Curves.easeOut,

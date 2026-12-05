@@ -12,6 +12,8 @@ import '../../screens/product_details_screen.dart';
 import '../../services/item_service.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/formatters.dart';
+import '../../utils/error_text.dart';
+import '../../utils/bidi.dart';
 
 /// حالة المنتج كما يديرها صاحبه. «متوقف» مسوّدة بقي سعرها: أوقفها البائع
 /// ويعيدها بضغطة، بخلاف المسوّدة التي لم تُعرض قط.
@@ -51,6 +53,39 @@ OwnerItemState ownerStateOf(Product p) {
         label: p.status == 'transferred' ? 'نُقل' : 'مباع',
       );
   }
+}
+
+/// فلاتر قائمة منتجات البائع: المفتاح، والتسمية، وما يدخل فيه. تشترك فيها
+/// «متجري» و«منتجاتي» فلا تختلف الشاشتان فيما تعدّه «متوقفاً» مثلاً.
+const kOwnerProductFilters = <(String, String, OwnerItemState?)>[
+  ('all', 'الكل', null),
+  ('active', 'نشط', OwnerItemState.active),
+  ('paused', 'متوقف', OwnerItemState.paused),
+  ('draft', 'مسوّدة', OwnerItemState.draft),
+  ('reserved', 'محجوز', OwnerItemState.reserved),
+  ('sold', 'مباع', OwnerItemState.sold),
+];
+
+/// منتجات تبقى في القائمة بعد الفلتر والبحث. منفصلة ليُختبر منطقها وحده.
+List<Product> filterOwnerProducts(
+    List<Product> items, OwnerItemState? state, String query) {
+  final q = query.trim().toLowerCase();
+  return items.where((p) {
+    if (state != null && ownerStateOf(p) != state) return false;
+    if (q.isEmpty) return true;
+    return p.title.toLowerCase().contains(q) ||
+        (p.nameAr ?? '').toLowerCase().contains(q);
+  }).toList();
+}
+
+/// كم منتجاً في كل فلتر، بمرور واحد على القائمة.
+Map<OwnerItemState?, int> countOwnerProducts(List<Product> items) {
+  final counts = <OwnerItemState?, int>{null: items.length};
+  for (final p in items) {
+    final s = ownerStateOf(p);
+    counts[s] = (counts[s] ?? 0) + 1;
+  }
+  return counts;
 }
 
 /// يفتح ورقة الإجراءات لمنتج من رقمه (من اللوحة: «نفد: ...»، «الأكثر مبيعاً»).
@@ -113,6 +148,13 @@ Future<void> _run(
     ]);
   }
 
+  // شاشتا التعديل والنشر تحدّثان قائمة المنتجات بنفسهما قبل أن تُغلقا
+  // (تُفتحان من أماكن أخرى أيضاً)؛ يبقى عدّاد المتجر وحده.
+  Future<void> refreshStore() async {
+    final token = auth.accessToken;
+    if (token != null) await stores.loadMyStore(accessToken: token);
+  }
+
   void say(String text, {bool ok = true}) => messenger.showSnackBar(SnackBar(
         content: Text(text),
         backgroundColor: ok ? AppColors.success : AppColors.error,
@@ -130,21 +172,21 @@ Future<void> _run(
         await navigator.push(MaterialPageRoute(
             builder: (_) => ProductDetailsScreen(listing: listing)));
       } catch (e) {
-        say(e.toString().replaceFirst('Exception: ', ''), ok: false);
+        say(errorText(e), ok: false);
       }
     case _OwnerAction.edit:
-      await navigator.push(MaterialPageRoute(
+      final saved = await navigator.push<bool>(MaterialPageRoute(
           builder: (_) => EditItemScreen(product: product)));
-      await reload();
+      if (saved == true) await refreshStore();
     case _OwnerAction.price:
       final changed = await navigator.push<bool>(MaterialPageRoute(
           builder: (_) => EditListingPriceScreen(product: product)));
       if (changed == true) await reload();
     case _OwnerAction.publish:
-      await navigator.push(MaterialPageRoute(
+      final published = await navigator.push<bool>(MaterialPageRoute(
           builder: (_) => CreateListingScreen(
               itemId: product.id, itemTitle: product.title)));
-      await reload();
+      if (published == true) await refreshStore();
     case _OwnerAction.pause:
     case _OwnerAction.resume:
       final result = await service.setPaused(
@@ -157,7 +199,7 @@ Future<void> _run(
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('حذف منتج'),
-          content: Text('هل تريد حذف «${product.title}»؟ لا يمكن التراجع.'),
+          content: Text('هل تريد حذف «${isolate(product.title)}»؟ لا يمكن التراجع.'),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
@@ -174,10 +216,10 @@ Future<void> _run(
       try {
         await service.deleteItem(
             accessToken: auth.accessToken!, itemId: product.id);
-        say('حُذف «${product.title}»');
+        say('حُذف «${isolate(product.title)}»');
         await reload();
       } catch (e) {
-        say(e.toString().replaceFirst('Exception: ', ''), ok: false);
+        say(errorText(e), ok: false);
       }
   }
 }
@@ -214,6 +256,7 @@ class _OwnerItemSheet extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(product.title,
+                    textDirection: titleDirectionOf(product.title),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(

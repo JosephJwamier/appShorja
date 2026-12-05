@@ -5,9 +5,11 @@ import '../../models/ledger.dart';
 import '../../providers/ledger_provider.dart';
 import '../../services/ledger_service.dart';
 import '../../theme/app_colors.dart';
+import '../../utils/bidi.dart';
 import '../../utils/formatters.dart';
 import 'contact_statement_screen.dart';
 import 'quick_entry_sheet.dart';
+import '../../utils/error_text.dart';
 
 /// «الزبائن» / «المورّدون» — who owes what, biggest first.
 class ContactsScreen extends StatefulWidget {
@@ -136,8 +138,8 @@ class _ContactsScreenState extends State<ContactsScreen> {
                                           fontWeight: FontWeight.bold,
                                           color: open ? AppColors.onPrimaryFixed : AppColors.onSurfaceVariant)),
                                 ),
-                                title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                                subtitle: c.phone.isEmpty ? null : Text(c.phone),
+                                title: Text(c.name, textDirection: titleDirectionOf(c.name), style: const TextStyle(fontWeight: FontWeight.w600)),
+                                subtitle: c.phone.isEmpty ? null : Text(isolateLtr(c.phone)),
                                 trailing: Column(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   crossAxisAlignment: CrossAxisAlignment.end,
@@ -221,7 +223,7 @@ class _EditContactDialogState extends State<_EditContactDialog> {
       Navigator.pop(context, c);
     } catch (e) {
       setState(() {
-        _error = e.toString().replaceFirst('Exception: ', '');
+        _error = errorText(e);
         _saving = false;
       });
     }
@@ -238,6 +240,7 @@ class _EditContactDialogState extends State<_EditContactDialog> {
           children: [
             TextField(controller: _name, decoration: const InputDecoration(labelText: 'الاسم')),
             TextField(controller: _phone, keyboardType: TextInputType.phone,
+                textDirection: TextDirection.ltr,
                 decoration: const InputDecoration(labelText: 'الهاتف')),
             TextField(controller: _notes, maxLines: 2,
                 decoration: const InputDecoration(labelText: 'ملاحظات')),

@@ -9,6 +9,7 @@ import '../theme/app_colors.dart';
 import '../utils/formatters.dart';
 import '../features/location/screens/location_picker_sheet.dart';
 import '../services/reservation_service.dart';
+import '../utils/bidi.dart';
 
 /// An accepted chat offer being redeemed — locks the sheet's quantity and
 /// replaces the listing price with the negotiated total.
@@ -235,6 +236,7 @@ class _ReservationSheetState extends State<_ReservationSheet> {
                           const SizedBox(height: 2),
                           Text(
                             item.title,
+                            textDirection: titleDirectionOf(item.title),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(

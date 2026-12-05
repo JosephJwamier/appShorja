@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../models/product.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/amount_input.dart';
+import '../../utils/bidi.dart';
 
 /// What the seller defines: the axes, and stock/price per combination.
 ///
@@ -82,8 +83,8 @@ class VariantDraft {
     for (final o in options) {
       final name = o.name.trim();
       if (name.isEmpty) return 'كل خيار يحتاج اسماً';
-      if (o.values.isEmpty) return 'الخيار "$name" بلا قيم';
-      if (!names.add(name)) return 'اسم الخيار "$name" مكرّر';
+      if (o.values.isEmpty) return 'الخيار "${isolate(name)}" بلا قيم';
+      if (!names.add(name)) return 'اسم الخيار "${isolate(name)}" مكرّر';
     }
     if (totalQuantity < 1) return 'أدخل كمية لمجموعة واحدة على الأقل';
     return null;
@@ -329,7 +330,7 @@ class _NewValueDialogState extends State<_NewValueDialog> {
       textDirection: TextDirection.rtl,
       child: AlertDialog(
         title: Text(
-          'قيمة جديدة${widget.optionName.isEmpty ? '' : ' لـ${widget.optionName}'}',
+          'قيمة جديدة${widget.optionName.isEmpty ? '' : ' لـ${isolate(widget.optionName)}'}',
         ),
         content: TextField(
           controller: _controller,

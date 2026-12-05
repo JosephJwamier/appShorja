@@ -4,7 +4,9 @@ import '../../models/listing.dart';
 import '../../screens/product_details_screen.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/formatters.dart';
+import '../product/abroad_badge.dart';
 import '../store/store_badges.dart';
+import '../../utils/bidi.dart';
 
 class HomeProductCard extends StatelessWidget {
   final FixedListing listing;
@@ -68,6 +70,16 @@ class HomeProductCard extends StatelessWidget {
                           '-${listing.discountPercentage!.toStringAsFixed(0)}%',
                     ),
                   ),
+                if (item.abroad != null)
+                  Positioned(
+                    bottom: 6,
+                    right: 6,
+                    left: 6,
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: AbroadBadge(terms: item.abroad!),
+                    ),
+                  ),
                 if (onRemoveFavorite != null)
                   Positioned(
                     top: 8,
@@ -106,6 +118,7 @@ class HomeProductCard extends StatelessWidget {
                   // الاسم
                   Text(
                     item.title,
+                    textDirection: titleDirectionOf(item.title),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(

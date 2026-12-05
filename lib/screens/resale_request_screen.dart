@@ -8,6 +8,8 @@ import '../utils/formatters.dart';
 import '../utils/amount_input.dart';
 import '../models/product.dart';
 import '../widgets/product/variant_selector.dart';
+import '../utils/error_text.dart';
+import '../utils/bidi.dart';
 
 class ResaleRequestScreen extends StatefulWidget {
   final Product product;
@@ -137,7 +139,7 @@ class _ResaleRequestScreenState extends State<ResaleRequestScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = e.toString().replaceFirst('Exception: ', '');
+        _errorMessage = errorText(e);
         _isSubmitting = false;
       });
     }
@@ -401,7 +403,7 @@ class _HeroBanner extends StatelessWidget {
               children: [
                 const TextSpan(text: 'تطلب نقل ملكية كمية من '),
                 TextSpan(
-                  text: '"$itemTitle"',
+                  text: '"${isolate(itemTitle)}"',
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
               ],

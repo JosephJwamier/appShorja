@@ -10,8 +10,10 @@ import '../../providers/ledger_provider.dart';
 import '../../providers/my_items_provider.dart';
 import '../../services/ledger_service.dart';
 import '../../theme/app_colors.dart';
+import '../../utils/bidi.dart';
 import '../../utils/formatters.dart';
 import '../../utils/amount_input.dart';
+import '../../utils/error_text.dart';
 
 /// The "write it in the book" sheet. Opened with a preset kind from the
 /// dashboard's big buttons, or blank from the ledger screen. Returns the
@@ -106,7 +108,9 @@ class _QuickEntrySheetState extends State<_QuickEntrySheet> {
   }
 
   Future<void> _pickReceipt() async {
-    final picked = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 70);
+    // صورة الكاميرا الكاملة 3-5 ميغابايت، والإيصال يُقرأ جيداً بعرض 1600.
+    final picked = await ImagePicker()
+        .pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 1600);
     if (picked != null) setState(() => _receipt = picked);
   }
 
@@ -190,7 +194,7 @@ class _QuickEntrySheetState extends State<_QuickEntrySheet> {
       Navigator.pop(context, entry);
     } catch (e) {
       setState(() {
-        _error = e.toString().replaceFirst('Exception: ', '');
+        _error = errorText(e);
         _saving = false;
       });
     }
@@ -505,7 +509,7 @@ class _ContactField extends StatelessWidget {
                             ListTile(
                               dense: true,
                               title: Text(c.name),
-                              subtitle: c.phone.isEmpty ? null : Text(c.phone),
+                              subtitle: c.phone.isEmpty ? null : Text(isolateLtr(c.phone)),
                               trailing: c.balance == 0
                                   ? null
                                   : Text(formatNum(c.balance),
@@ -581,7 +585,7 @@ class _NewContactDialogState extends State<_NewContactDialog> {
       Navigator.pop(context, c);
     } catch (e) {
       setState(() {
-        _error = e.toString().replaceFirst('Exception: ', '');
+        _error = errorText(e);
         _saving = false;
       });
     }
@@ -604,6 +608,7 @@ class _NewContactDialogState extends State<_NewContactDialog> {
             TextField(
               controller: _phone,
               keyboardType: TextInputType.phone,
+              textDirection: TextDirection.ltr,
               decoration: const InputDecoration(labelText: 'الهاتف (اختياري)'),
             ),
             if (_error != null)
@@ -661,7 +666,7 @@ class _StockPicker extends StatelessWidget {
             for (final p in items)
               DropdownMenuItem(
                 value: p.id,
-                child: Text('${p.title}  (${p.quantity})', overflow: TextOverflow.ellipsis),
+                child: Text('${isolate(p.title)}  (${p.quantity})', overflow: TextOverflow.ellipsis),
               ),
           ],
           onChanged: (id) => onItem(id == null ? null : items.firstWhere((p) => p.id == id)),
@@ -669,7 +674,7 @@ class _StockPicker extends StatelessWidget {
         if (item != null && item!.hasOptions) ...[
           const SizedBox(height: 10),
           for (final o in item!.options) ...[
-            Text(o.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            Text(o.name, textDirection: titleDirectionOf(o.name), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
             const SizedBox(height: 4),
             Wrap(
               spacing: 6,

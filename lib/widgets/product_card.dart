@@ -4,7 +4,9 @@ import '../models/listing.dart';
 import '../theme/app_colors.dart';
 import '../utils/formatters.dart';
 import '../screens/product_details_screen.dart';
+import 'product/abroad_badge.dart';
 import 'store/store_badges.dart';
+import '../utils/bidi.dart';
 
 class ProductCard extends StatelessWidget {
   final FixedListing listing;
@@ -79,6 +81,16 @@ class ProductCard extends StatelessWidget {
                           ),
                   ),
                 ),
+                if (item.abroad != null)
+                  Positioned(
+                    bottom: 6,
+                    right: 6,
+                    left: 6,
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: AbroadBadge(terms: item.abroad!),
+                    ),
+                  ),
                 if (status != null)
                   Positioned(
                     top: 8,
@@ -117,6 +129,7 @@ class ProductCard extends StatelessWidget {
                       Expanded(
                         child: Text(
                           item.owner.sellerName,
+                          textDirection: titleDirectionOf(item.owner.sellerName),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -142,6 +155,7 @@ class ProductCard extends StatelessWidget {
                     height: 36,
                     child: Text(
                       item.title,
+                      textDirection: titleDirectionOf(item.title),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(

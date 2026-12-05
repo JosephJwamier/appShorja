@@ -8,6 +8,7 @@ import '../theme/app_colors.dart';
 import 'category_auctions_screen.dart';
 import 'category_products_screen.dart';
 import '../utils/category_icons.dart';
+import '../utils/error_text.dart';
 
 /// شاشة تصفّح التصنيفات: قائمة جانبيّة بالتصنيفات الرئيسية على اليمين،
 /// ومحتوى التصنيف الفرعي (شبكة) على اليسار — تُفتح عند الضغط على تصنيف في
@@ -78,7 +79,7 @@ class _CategoryBrowseScreenState extends State<CategoryBrowseScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _rootsError = e.toString().replaceFirst('Exception: ', '');
+        _rootsError = errorText(e);
         _loadingRoots = false;
       });
     }

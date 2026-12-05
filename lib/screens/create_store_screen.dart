@@ -9,6 +9,7 @@ import '../features/location/screens/add_edit_location_screen.dart';
 import '../providers/auth_provider.dart';
 import '../providers/store_provider.dart';
 import '../theme/app_colors.dart';
+import '../utils/bidi.dart';
 
 class CreateStoreScreen extends StatefulWidget {
   const CreateStoreScreen({super.key});
@@ -413,6 +414,7 @@ class _StoreLocationSheet extends StatelessWidget {
                               color: AppColors.primary, size: 20),
                         ),
                         title: Text(loc.name,
+                            textDirection: titleDirectionOf(loc.name),
                             style: const TextStyle(
                                 fontWeight: FontWeight.w600)),
                         subtitle: Text(

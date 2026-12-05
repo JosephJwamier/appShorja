@@ -21,6 +21,8 @@ import '../utils/formatters.dart';
 import '../widgets/chat/chat_extras.dart';
 import '../widgets/report_bottom_sheet.dart';
 import 'product_details_screen.dart';
+import '../utils/bidi.dart';
+import '../widgets/system_nav_inset.dart';
 
 /// In-app conversation thread (التواصل مع المتجر / الزبون).
 /// History loads over REST; live messages are sent/received over the
@@ -781,7 +783,7 @@ class _StoreChatScreenState extends State<StoreChatScreen>
     );
     if (source == null) return;
 
-    final image = await ImagePicker().pickImage(source: source, imageQuality: 80);
+    final image = await ImagePicker().pickImage(source: source, imageQuality: 80, maxWidth: 2000);
     if (image == null || !mounted) return;
 
     setState(() => _uploadingImage = true);
@@ -875,12 +877,14 @@ class _StoreChatScreenState extends State<StoreChatScreen>
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => Scaffold(
-          backgroundColor: Colors.black,
-          appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white),
-          body: Center(
-            child: InteractiveViewer(
-              child: AppNetworkImage(url),
+        builder: (_) => NavStripColor(
+          child: Scaffold(
+            backgroundColor: Colors.black,
+            appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white),
+            body: Center(
+              child: InteractiveViewer(
+                child: AppNetworkImage(url),
+              ),
             ),
           ),
         ),
@@ -983,6 +987,7 @@ class _StoreChatScreenState extends State<StoreChatScreen>
                   children: [
                     Text(
                       _title,
+                      textDirection: titleDirectionOf(_title),
                       style: const TextStyle(
                           fontSize: 16, fontWeight: FontWeight.bold),
                       overflow: TextOverflow.ellipsis,
@@ -1236,6 +1241,7 @@ class _StoreChatScreenState extends State<StoreChatScreen>
                     : EdgeInsets.zero,
                 child: Text(
                   m.content,
+                  textDirection: textDirectionOf(m.content),
                   style: TextStyle(
                     color: isMine ? AppColors.onPrimary : AppColors.onSurface,
                     fontSize: 14,
@@ -1537,6 +1543,7 @@ class _StoreChatScreenState extends State<StoreChatScreen>
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(_item!.title,
+                        textDirection: titleDirectionOf(_item!.title),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -1691,7 +1698,7 @@ class _StoreChatScreenState extends State<StoreChatScreen>
         : _replyTo != null
             ? ChatComposerBanner(
                 icon: Icons.reply,
-                title: 'ردّ على ${_quoteName(ChatReplyRef.of(_replyTo!))}',
+                title: 'ردّ على ${isolate(_quoteName(ChatReplyRef.of(_replyTo!)))}',
                 text: ChatReplyRef.of(_replyTo!).preview,
                 onClose: () => setState(() => _replyTo = null),
               )

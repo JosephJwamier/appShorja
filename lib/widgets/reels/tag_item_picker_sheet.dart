@@ -4,6 +4,8 @@ import '../../services/item_service.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/formatters.dart';
 import '../app_network_image.dart';
+import '../../utils/error_text.dart';
+import '../../utils/bidi.dart';
 
 /// Bottom sheet for tagging a single product on a reel (shoppable video) —
 /// reuses ItemService.fetchMyItems (the same "my products" fetch MyItemsScreen
@@ -65,7 +67,7 @@ class _TagItemPickerSheetState extends State<_TagItemPickerSheet> {
       setState(() => _items = items);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      setState(() => _error = errorText(e));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -195,9 +197,9 @@ class _TagItemPickerSheetState extends State<_TagItemPickerSheet> {
                     ),
             ),
           ),
-          title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+          title: Text(item.title, textDirection: titleDirectionOf(item.title), maxLines: 1, overflow: TextOverflow.ellipsis),
           subtitle: item.price != null ? Text(formatIqd(item.price!)) : null,
-          trailing: const Icon(Icons.chevron_left, color: AppColors.onSurfaceVariant),
+          trailing: const Icon(Icons.chevron_right, color: AppColors.onSurfaceVariant),
         );
       },
     );

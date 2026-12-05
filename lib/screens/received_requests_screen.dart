@@ -5,6 +5,8 @@ import '../models/representative_request.dart';
 import '../providers/auth_provider.dart';
 import '../providers/representative_requests_provider.dart';
 import '../services/notification_service.dart';
+import '../utils/bidi.dart';
+import '../widgets/text_controller_scope.dart';
 
 class ReceivedRequestsScreen extends StatefulWidget {
   const ReceivedRequestsScreen({super.key});
@@ -171,7 +173,7 @@ class _RequestCardState extends State<_RequestCard> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('قبول طلب المندوبيّة'),
         content: Text(
-          'بقبولك، سيستطيع ${widget.request.representative.username} العمل كمندوب لـ "${widget.request.item.title}" بنسبة ${widget.request.commissionPercentage.toStringAsFixed(1)}٪. هل تؤكّد؟',
+          'بقبولك، سيستطيع ${isolate(widget.request.representative.username)} العمل كمندوب لـ "${isolate(widget.request.item.title)}" بنسبة ${widget.request.commissionPercentage.toStringAsFixed(1)}٪. هل تؤكّد؟',
         ),
         actions: [
           TextButton(
@@ -226,45 +228,46 @@ class _RequestCardState extends State<_RequestCard> {
 
   // ↓↓↓ تعديل ٥: حوار الرفض مع حقل سبب
   Future<void> _confirmReject() async {
-    final controller = TextEditingController();
     bool submitted = false;
 
     final reason = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('رفض طلب المندوبيّة'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('اكتب سبب الرفض (اختياري):'),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              maxLines: 3,
-              autofocus: true,
-              decoration: const InputDecoration(
-                hintText: 'مثلاً: لا أحتاج مندوباً حالياً',
-                border: OutlineInputBorder(),
+      builder: (dialogContext) => TextControllerScope(
+        builder: (dialogContext, controller) => AlertDialog(
+          title: const Text('رفض طلب المندوبيّة'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('اكتب سبب الرفض (اختياري):'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                maxLines: 3,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  hintText: 'مثلاً: لا أحتاج مندوباً حالياً',
+                  border: OutlineInputBorder(),
+                ),
               ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+              onPressed: () {
+                if (submitted) return;
+                submitted = true;
+                Navigator.pop(dialogContext, controller.text.trim());
+              },
+              child: const Text('رفض'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('إلغاء'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () {
-              if (submitted) return;
-              submitted = true;
-              Navigator.pop(dialogContext, controller.text.trim());
-            },
-            child: const Text('رفض'),
-          ),
-        ],
       ),
     );
 
@@ -396,6 +399,7 @@ class _RequestCardState extends State<_RequestCard> {
                     children: [
                       Text(
                         request.item.title,
+                        textDirection: titleDirectionOf(request.item.title),
                         style: const TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 15,
@@ -403,7 +407,7 @@ class _RequestCardState extends State<_RequestCard> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'من ${request.representative.username}',
+                        'من ${isolate(request.representative.username)}',
                         style: TextStyle(color: Colors.grey[700], fontSize: 13),
                       ),
                       const SizedBox(height: 2),

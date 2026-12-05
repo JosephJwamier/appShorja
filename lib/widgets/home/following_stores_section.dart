@@ -12,6 +12,8 @@ import '../../services/item_service.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/formatters.dart';
 import '../live/live_store_avatar.dart';
+import '../product/abroad_badge.dart';
+import '../../utils/bidi.dart';
 
 /// Home-screen section: stores the user follows (as a circular avatar row,
 /// like the "متابعاتك" row in the design) followed by a preview row of the
@@ -85,7 +87,7 @@ class FollowingStoresSection extends StatelessWidget {
                               fontSize: 12,
                             ),
                           ),
-                          Icon(Icons.chevron_left,
+                          Icon(Icons.chevron_right,
                               size: 16, color: AppColors.primary),
                         ],
                       ),
@@ -188,6 +190,7 @@ class _StoreAvatarItem extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               store.name,
+              textDirection: titleDirectionOf(store.name),
               textAlign: TextAlign.center,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -286,6 +289,12 @@ class _FollowingProductCard extends StatelessWidget {
                   right: 6,
                   child: _StoreBadge(name: store.name),
                 ),
+                if (product.abroad != null)
+                  Positioned(
+                    bottom: 6,
+                    right: 6,
+                    child: AbroadBadge(terms: product.abroad!, compact: true),
+                  ),
                 if (isNew)
                   Positioned(
                     bottom: 6,
@@ -313,6 +322,7 @@ class _FollowingProductCard extends StatelessWidget {
                 children: [
                   Text(
                     product.title,
+                    textDirection: titleDirectionOf(product.title),
                     textAlign: TextAlign.right,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
@@ -370,6 +380,7 @@ class _StoreBadge extends StatelessWidget {
           Flexible(
             child: Text(
               name,
+              textDirection: titleDirectionOf(name),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(

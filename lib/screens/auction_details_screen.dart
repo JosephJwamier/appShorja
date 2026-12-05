@@ -23,6 +23,8 @@ import 'reservations_screen.dart';
 import '../utils/auth_gate.dart';
 import '../utils/amount_input.dart';
 import '../widgets/auction/auto_bid_sheet.dart';
+import '../utils/bidi.dart';
+import '../utils/error_text.dart';
 
 class AuctionDetailsScreen extends StatefulWidget {
   final Auction auction;
@@ -237,7 +239,7 @@ class _AuctionDetailsScreenState extends State<AuctionDetailsScreen> {
           SnackBar(
             duration: const Duration(seconds: 2),
             content: Text(
-              'مزايدة جديدة من $bidderUsername بمبلغ ${formatIqd(bidAmount)}',
+              'مزايدة جديدة من ${isolate(bidderUsername)} بمبلغ ${formatIqd(bidAmount)}',
             ),
             backgroundColor: AppColors.secondary,
           ),
@@ -597,7 +599,7 @@ class _AuctionDetailsScreenState extends State<AuctionDetailsScreen> {
         _isPlacingBid = false;
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('خطأ: $e'), backgroundColor: AppColors.error),
+        SnackBar(content: Text(errorText(e)), backgroundColor: AppColors.error),
       );
       return false;
     }
@@ -763,6 +765,7 @@ class _AuctionDetailsScreenState extends State<AuctionDetailsScreen> {
                   Expanded(
                     child: Text(
                       item.title,
+                      textDirection: titleDirectionOf(item.title),
                       style: const TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.bold,
@@ -901,6 +904,7 @@ class _AuctionDetailsScreenState extends State<AuctionDetailsScreen> {
                     const SizedBox(height: 12),
                     Text(
                       item.description,
+                      textDirection: textDirectionOf(item.description),
                       style: const TextStyle(
                         color: AppColors.onSurfaceVariant,
                         fontSize: 15,
@@ -1666,6 +1670,7 @@ class _WinnerCard extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       username,
+                      textDirection: titleDirectionOf(username),
                       style: const TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.bold,
@@ -1782,6 +1787,7 @@ class _BidTile extends StatelessWidget {
                   children: [
                     Text(
                       bid.bidder.username,
+                      textDirection: titleDirectionOf(bid.bidder.username),
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: isWinning

@@ -346,6 +346,7 @@ class _AddEditLocationScreenState extends State<AddEditLocationScreen> {
               'رقم الهاتف *',
               required: true,
               keyboardType: TextInputType.phone,
+              ltr: true,
             ),
 
             const SizedBox(height: 8),
@@ -383,6 +384,8 @@ class _AddEditLocationScreenState extends State<AddEditLocationScreen> {
     bool required = false,
     int maxLines = 1,
     TextInputType? keyboardType,
+    // الهاتف يُكتب من اليسار: من اليمين تنقلب مجموعات أرقامه وتقفز «+».
+    bool ltr = false,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -390,7 +393,7 @@ class _AddEditLocationScreenState extends State<AddEditLocationScreen> {
         controller: ctrl,
         maxLines: maxLines,
         keyboardType: keyboardType,
-        textDirection: TextDirection.rtl,
+        textDirection: ltr ? TextDirection.ltr : TextDirection.rtl,
         decoration: InputDecoration(
           labelText: label,
           filled: true,

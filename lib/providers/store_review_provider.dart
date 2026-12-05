@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/store_review.dart';
 import '../services/store_review_service.dart';
+import '../utils/error_text.dart';
 
 class StoreReviewProvider extends ChangeNotifier {
   final int storeId;
@@ -49,7 +50,7 @@ class StoreReviewProvider extends ChangeNotifier {
       _nextPageUrl = page.next;
       _totalCount = page.count;
     } catch (e) {
-      _error = e.toString().replaceFirst('Exception: ', '');
+      _error = errorText(e);
     } finally {
       _isLoadingReviews = false;
       notifyListeners();
